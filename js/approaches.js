@@ -72,6 +72,8 @@ function apLoanAmount(L) {
   return Math.max(0, Math.min(APPROACH.LOAN * apGdp(L), cap));
 }
 function apLend(game, L, B, rate) {
+  // Every state loan is kept by the same rules: its arrears, its default, its conditions (loanterms.js).
+  if (typeof makeLoan === 'function') return makeLoan(game, L, B, rate, null);
   const amt = apLoanAmount(L);
   const world = apTransfer(game, L, B, amt);
   if (!(world > 0)) return 0;
@@ -124,6 +126,8 @@ const APPROACH_TARGETS = {
   loanPlea: (game, F, c) => {
     const E = c.econ;
     if (c.lentAt != null && game.month - c.lentAt < APPROACH.LEND_GAP) return 0;
+    // A lender defaulted on lends nothing more for ten years (loanterms.js).
+    if (F.loanBan && F.loanBan[c.id] != null && game.month - F.loanBan[c.id] < LOAN_TERMS.NO_LEND) return 0;
     if (!E || E.reserves == null || E.payCrisis || (c.debt && c.debt.crisis > 0) || E.reserves < reserveTarget(c) * 1.3 || apGdp(c) < apGdp(F) * 0.3) return 0;
     const rel = relation(game, F.id, c.id);
     // A nation in a power's sphere asks its patron first (spheres.js).
@@ -218,6 +222,15 @@ EVENTS.push(
       { label: 'Refuse: our reserves are our own', fx: {},
         ai: (game, c, ctx) => 0.5 + (c.treasury < 0 ? 0.6 : 0) + Math.max(0, -relation(game, c.id, ctx.from)) / 40,
         run: (game, c, ctx) => { if (ctx.from == null) return ''; addRel(game, c.id, ctx.from, -8); return 'Their envoy leaves empty-handed. Relations −8.'; } },
+      // Loans with conditions (loanterms.js): the lender asks one condition, chosen by its own interest; the borrower
+      // accepts or refuses it (the player on a dialog, an AI nation by its need and its politics).
+      ...['customs', 'open', 'tied', 'austerity'].map(term => ({
+        label: { customs: 'Lend, against their customs revenue', open: 'Lend, if our goods enter duty-free', tied: 'Lend, half of it in our own works\' goods', austerity: 'Lend, if they hold down their deficit' }[term],
+        fx: { business: term === 'austerity' ? 1 : 2 },
+        cond: (game, c, ctx) => apLoanAmount(c) > 0 && typeof loanTermOpen === 'function' && !!apFrom(game, ctx) && loanTermOpen(game, c, apFrom(game, ctx), term),
+        ai: (game, c, ctx) => loanTermWish(game, c, apFrom(game, ctx), term),
+        run: (game, c, ctx) => { const F = apFrom(game, ctx); if (!F) return ''; return offerLoanTerms(game, c, F, term, false); },
+      })),
     ],
   },
   {
@@ -462,7 +475,8 @@ const PLAYER_ASKS = [
     answers: [
       (g, c, t) => `${t.name} lends at a friendly rate: the money arrives now, repaid with ${Math.round(APPROACH.RATE_FRIEND * 100)}% over five years.`,
       (g, c, t) => `${t.name} lends, but at ${Math.round(APPROACH.RATE_HARD * 100)}% over five years.`,
-      (g, c, t) => `${t.name} refuses: its reserves are its own.`] },
+      (g, c, t) => `${t.name} refuses: its reserves are its own.`,
+      ...['customs', 'open', 'tied', 'austerity'].map(term => (g, c, t) => `${t.name} will lend, but on a condition: ${LOAN_TERM_NAMES[term]}. Their offer awaits our answer.`)] },
   { kind: 'armsPlea', name: 'Ask for Arms',
     desc: 'Ask a neutral friend to sell or give us arms while the war goes badly. Our enemy will hear of what they decide.',
     no: (g, c, t) => 'They are at war, allied with our enemy, have too small an army, or think too little of us.',
@@ -499,7 +513,7 @@ const PLAYER_ASKS = [
       () => `A border commission opens: no war between us for ${APPROACH.BORDER_TRUCE / RHYTHM.YEAR} years.`,
       (g, c, t) => `${t.name} rejects our claim outright.`] },
 ];
-const ASK_ACCEPTED = { loanPlea: [0, 1], armsPlea: [0, 1], mediation: [0], knowHow: [0, 1], famineAid: [0, 1], borderClaim: [0, 1] };
+const ASK_ACCEPTED = { loanPlea: [0, 1, 3, 4, 5, 6], armsPlea: [0, 1], mediation: [0], knowHow: [0, 1], famineAid: [0, 1], borderClaim: [0, 1] };
 function askCooldown(kind) { return kind === 'borderClaim' ? APPROACH.BORDER_COOLDOWN : kind === 'loanPlea' ? APPROACH.LOAN_COOLDOWN : APPROACH.COOLDOWN; }
 
 // Ask nation t for something, as nation c: t answers by its approach weights. Returns { ok, msg }.

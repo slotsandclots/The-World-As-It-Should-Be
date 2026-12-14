@@ -127,6 +127,8 @@ function tickResearch(game, c) {
       if (!R.current) return;
     }
   }
+  // Know-how banked from abroad toward this project goes into the work (techspread.js).
+  if (typeof spreadIntoResearch === 'function') spreadIntoResearch(c);
   R.progress += researchRate(c);
   // A rival ahead on the same project (stirrings.js).
   if (typeof stirResearchRace === 'function') stirResearchRace(game, c);
@@ -135,8 +137,11 @@ function tickResearch(game, c) {
   if (R.progress >= T.cost) {
     R.progress -= T.cost;
     R.done.push(R.current);
-    logNews(game, `${c.name} develops ${T.name}.`, 'tech', [c.id]);
-    if (isPlayer(game, c)) toastPlayer(game, `Research complete: ${T.name}. ${T.desc}`, 'good');
+    // Where it came from: our academy, and the machines, migrants and students that brought it (techspread.js).
+    if (typeof spreadResearched === 'function') spreadResearched(game, c, R.current);
+    const from = typeof spreadFromText === 'function' ? spreadFromText(game, c, R.current) : '';
+    logNews(game, `${c.name} develops ${T.name}${from ? `, much of it learned from ${from.replace(/\bwe buy\b/, 'it buys')}` : ''}.`, 'tech', [c.id]);
+    if (isPlayer(game, c)) toastPlayer(game, `Research complete: ${T.name}.${from ? ` Much of it was learned from ${from}.` : ''} ${T.desc}`, 'good');
     const doneId = R.current;
     R.current = null;
     // Keep it, sell it or share it (stirrings.js).

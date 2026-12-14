@@ -214,7 +214,9 @@ function auditWorld(seed) {
         const provs = () => plain(pids.flatMap(id => provincesOf(g, id)).map(p => ({ h: p.housing, b: (p.buildings || []).map(b => b.level), w: p.wealth, g: p.grievance })));
         // The royal houses' matches and marriages (matches.js) are real too: a betrothal, a refusal, a wedding.
         const kin = () => plain(g.kin ? { m: g.kin.matches || [], t: g.kin.ties || [] } : null);
-        const before = JSON.parse(plain(c)), others = g.countries.map(o => plain(o.relations)), provs0 = provs(), kin0 = kin();
+        // Loans between states (approaches.js, loanterms.js) and embargoes are real obligations and cuts too.
+        const ties = () => plain([(g.reparations || []).filter(r => r.from === c.id || r.to === c.id), (g.embargoes || []).filter(e => e.by === c.id || e.on === c.id)]);
+        const before = JSON.parse(plain(c)), others = g.countries.map(o => plain(o.relations)), provs0 = provs(), kin0 = kin(), ties0 = ties();
         const sched = (g.scheduled || []).length, flags = plain(g.flags || {}), gov = c.gov;
         let error = null;
         try { resolveEvent(g, { id: ev.id, ctx }, i); } catch (e) { error = String(e.message || e); }
@@ -223,6 +225,7 @@ function auditWorld(seed) {
         const real = changed.filter(k => !FLAT.has(k));
         if (provs() !== provs0) real.push('provinces');
         if (kin() !== kin0) real.push('kin');
+        if (ties() !== ties0) real.push('loans and embargoes');
         if (g.countries.some((o, j) => o.id !== c.id && plain(o.relations) !== others[j])) real.push('relations');
         else if (plain(before.relations) !== plain(after.relations)) real.push('relations');
         const chain = (g.scheduled || []).length > sched || plain(g.flags || {}) !== flags;

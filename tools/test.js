@@ -172,8 +172,12 @@ test('save and load round-trip', () => {
   // 2.5e4 here, 9.25e5 in all; about 5e4 after twenty years, when their stories are full).
   // Schools, services in politics, freight and embargoes took it to 1.01e6; maps over every good or class of pops are
   // now saved as lists of values without the names (saveReplacer), 8.9e5.
-  // Arms in stages (14l step 3) adds three arms goods for one to every nation's maps and each army's arsenal.
-  assert(r.size < 9.6e5, 'save is too large for local storage: ' + r.size);
+  // Arms in stages (14l step 3) adds three arms goods for one to every nation's maps and each army's arsenal. Spheres of influence add about 2,000 characters (who is in whose
+  // sphere, and the table of trade between pairs), and loans with conditions a few fields on each loan.
+  // Wave 3 landed together (December 14, 2026): the state a save used to leave out (the save-drift fix), royal
+  // matches, know-how spreading along ties, merchant fleets (a fleet and its yards per nation), colonies' ledgers,
+  // war aims and peace treaties took this world to 9.61e5.
+  assert(r.size < 9.9e5, 'save is too large for local storage: ' + r.size);
 });
 
 test('a loaded game goes on exactly as the game played through', () => {
@@ -188,7 +192,14 @@ test('a loaded game goes on exactly as the game played through', () => {
     const out = [];
     for (const [seed, weeks] of [['exact-a', 0], ['e4', 1]]) {
       const L = createGame(seed, { size: 'small' }); setPlayer(L, 0);
-      for (let i = 0; i < 24; i++) { tick(L); L.pending.length = 0; }
+      for (let i = 0; i < 24; i++) {
+        // A world with a war: if none has broken out by its second year, two neighbours (neither the player) go to war.
+        if (i === 12 && seed === 'exact-a' && !L.stats.wars) {
+          const a = L.countries.find(c => c.alive && c.id !== L.player && getNeighbors(L, c.id).some(n => n !== L.player && L.countries[n].alive));
+          if (a) declareWar(L, a.id, getNeighbors(L, a.id).find(n => n !== L.player && L.countries[n].alive));
+        }
+        tick(L); L.pending.length = 0;
+      }
       for (let i = 0; i < weeks; i++) stepGame(L);
       const B = copyGame(L), R = deserializeGame(serializeGame(L)), R2 = deserializeGame(serializeGame(L));
       let diverged = null;
@@ -291,7 +302,8 @@ test('services (14m step 1): done at home by real hands, never traded or stocked
     let traded = 0, stocked = 0, levels = 0, staffed = 0, badPrice = 0;
     for (const c of A) for (const k of SERVICE_GOODS) {
       const E = c.econ;
-      traded += (E.exports[k] || 0) + (E.imports[k] || 0) + (E.blocEx[k] || 0) + (E.blocIm[k] || 0);
+      // A nation born since the last market (a secession) has no bloc trade yet.
+      traded += (E.exports[k] || 0) + (E.imports[k] || 0) + ((E.blocEx && E.blocEx[k]) || 0) + ((E.blocIm && E.blocIm[k]) || 0);
       stocked += (E.inv && E.inv[k]) || 0;
       if (!(E.prices[k] > 0 && isFinite(E.prices[k]))) badPrice++;
     }
@@ -991,18 +1003,21 @@ test('trusts and the competition law (14b step 5): idle works raise the price th
     c.laws.competition = 'antitrust';
     const rival = c.firms.find(x => x !== f && (x._out[gk] || 0) > 0) || null;
     const barred = rival ? mergerBarred(g, c, f, rival) : null;
-    const lv0 = c.firms.reduce((s, x) => s + x.levels, 0), cash0 = c.firms.reduce((s, x) => s + (x.cash || 0), 0), debt0 = c.firms.reduce((s, x) => s + (x.debt || 0), 0), n0 = c.firms.length;
+    // Levels counted from the works themselves (a firm's own tally is last month's).
+    const heldLv = () => { let s = 0; for (const p of provsOfNation(g, c)) for (const b of p.buildings) for (const k in b.own || {}) if (c.firms.some(x => x.id === +k)) s += b.own[k]; return s; };
     c.treasury = Math.max(c.treasury, 1e6);
     const sue = performAction(g, c, 'firm', 'breakup', f);
     const suing = !!f.suit;
     firmAccounts(g, c); trustQuarter(g, c, c.firms, firmRng(g));
     const holdInCourt = f.trust && f.trust[t] ? f.trust[t].hold : 0;
     f.suit.at = g.month;
+    // Counted just before the ruling: the month's accounts can hand a firm a level its works just finished.
+    const lv0 = heldLv(), cash0 = c.firms.reduce((s, x) => s + (x.cash || 0), 0), debt0 = c.firms.reduce((s, x) => s + (x.debt || 0), 0), n0 = c.firms.length;
     // The month's fees go to the lawyers' savings: the firms' cash falls by exactly what the pool gains.
     const pool0 = c.econ.investPool;
     firmSuits(g, c);
     const fees = c.econ.investPool - pool0;
-    const n1 = c.firms.length, lv1 = c.firms.reduce((s, x) => s + x.levels, 0), cash1 = c.firms.reduce((s, x) => s + (x.cash || 0), 0), debt1 = c.firms.reduce((s, x) => s + (x.debt || 0), 0);
+    const n1 = c.firms.length, lv1 = heldLv(), cash1 = c.firms.reduce((s, x) => s + (x.cash || 0), 0), debt1 = c.firms.reduce((s, x) => s + (x.debt || 0), 0);
     const grudge = (f.ch.mem || []).some(m => m.k === 'brokenUp');
     // State cartels: the largest firm of a trade heads a syndicate whose quota idles the small owners' levels too.
     c.laws.competition = 'cartels';
@@ -1837,13 +1852,15 @@ test('manpower from the pops: the army is the men who joined, recruited from the
     // Laborers and workers in work (the jobless apart): the jobless join first in any case, so only a call-up shrinks this.
     // Only provinces both games still hold: the two wars can go differently (a lost province takes its workers with it).
     const work = g => g.world.provinces.filter(p => p.owner === 0 && a.world.provinces[p.id].owner === 0 && b.world.provinces[p.id].owner === 0 && p.pops && p.jobs).reduce((s, p) => s + Math.min(p.pops.laborers, p.jobs.laborers) + Math.min(p.pops.workers, p.jobs.workers), 0);
+    // All laborers and workers, in work or not: a call-up takes them out of the workforce, where the jobs then pull in the jobless.
+    const all = g => g.world.provinces.filter(p => p.owner === 0 && a.world.provinces[p.id].owner === 0 && b.world.provinces[p.id].owner === 0 && p.pops).reduce((s, p) => s + p.pops.laborers + p.pops.workers, 0);
     const steps = [];
     for (let i = 0; i < 3; i++) { tick(a); a.pending.length = 0; tick(b); b.pending.length = 0; steps.push({ army: ca.army, men: ca.econ.N.soldiers, want: ca.armyWant }); }
     // The call-up's mark on the workforce is read after five months: after three it was about half a percent,
     // the size of the difference two wars that go differently make to who is in work.
     for (let i = 0; i < 2; i++) { tick(a); a.pending.length = 0; tick(b); b.pending.length = 0; }
     // Read here, at five months in both worlds, before anything below plays either world on.
-    const workA = work(a), workB = work(b);
+    const workA = work(a), workB = work(b), allA = all(a), allB = all(b);
     const M = armyManpower(a, ca);
     M.mob = ca.mobilized;
     // Men who join at once (events: militias folded in, ships' crews) come out of the people, and the army grows by them alone.
@@ -1857,11 +1874,13 @@ test('manpower from the pops: the army is the men who joined, recruited from the
     cd.policy.military /= 3;
     const down = [];
     for (let i = 0; i < 4; i++) { tick(a); a.pending.length = 0; down.push({ army: cd.army, men: cd.econ.N.soldiers, want: cd.armyWant }); }
-    return { gaps, army0, steps, workA, workB, M, enl, down, bad: __sane(a).concat(__sane(b)) }; })()`);
+    return { gaps, army0, steps, workA, workB, allA, allB, M, enl, down, bad: __sane(a).concat(__sane(b)) }; })()`);
   assert(r.gaps.length > 0 && Math.max(...r.gaps) < 0.05, 'no army should be larger than the soldiers serving: ' + r.gaps.map(x => x.toFixed(3)));
   assert(r.steps.every(s => s.army <= Math.max(r.army0, s.men) * 1.001), 'the army should grow no faster than the men who join: ' + JSON.stringify(r.steps));
   assert(r.steps[2].army > r.army0 && r.steps[2].want > r.steps[2].army, 'a build-up should take months: ' + JSON.stringify(r.steps));
-  assert(r.workA < r.workB * 0.995, 'mobilization should call up working laborers and workers: ' + [r.workA, r.workB]);
+  // Fewer at work than without the call-up (how many fewer depends on how many jobless are left to fill the jobs), and
+  // clearly fewer laborers and workers in all.
+  assert(r.workA < r.workB && r.allA < r.allB * 0.98, 'mobilization should call up working laborers and workers: ' + [r.workA, r.workB, r.allA, r.allB]);
   assert(r.M.mob && r.M.want > 0 && r.M.serving > 0 && r.M.workforce > 0, 'the manpower summary: ' + JSON.stringify(r.M));
   assert(r.enl.got > r.enl.want * 0.5 && Math.abs(r.enl.army - r.enl.got) < 1 && Math.abs(r.enl.men - r.enl.got) < 1 && Math.abs(r.enl.people) < 1,
     'men enlisted at once should come from the people, and the army grow by them alone: ' + JSON.stringify(r.enl));
@@ -3991,10 +4010,11 @@ test('trade view: bilateral flows add up to every nation\'s trade and leave the 
     return { g, digest: JSON.stringify({ w: g.worldMarket.prices, c: g.countries.map(c => [c.alive, c.treasury, c.gdp, c.stability, c.unrest, c.econ.prices, c.econ.exports, c.econ.imports, c.econ.reserves == null ? null : c.econ.reserves]), m: g.month, rng: g.rng.getState() }) };
   })()`;
   // The flows are accounting for everything but what reads who trades with whom: spheres of influence (spheres.js)
-  // and, since embargoes (embargo.js), the AI's choice of embargoes and trade agreements. Both worlds hold those
-  // still, to compare the accounting alone. So is a peace treaty's reading of the trade between victor and loser
-  // (treaties.js: whether to open the ports, and what the open ports cost the loser).
-  const hold = 'refreshSpheres = null; dealAppeal = null; aiEmbargoes = function () {}; treatyTradeTo = function () { return 1; };';
+  // and, since embargoes (embargo.js), the AI's choice of embargoes and trade agreements, and since technology
+  // spreads along real ties (techspread.js), the know-how that comes with machines bought from abroad. So is a peace
+  // treaty's reading of the trade between victor and loser (treaties.js: whether to open the ports, and what the
+  // open ports cost the loser). Both worlds hold those still, to compare the accounting alone.
+  const hold = 'refreshSpheres = null; dealAppeal = null; aiEmbargoes = function () {}; treatyTradeTo = function () { return 1; }; if (typeof spreadMachineShares === "function") spreadMachineShares = function () { return {}; };';
   const A = loadGame(); A.run(hold);
   const withFlows = A.run(code);
   const B = loadGame(); B.run('tickTradeFlows = null; ' + hold);
@@ -4101,8 +4121,8 @@ test('real freight (14o step 2): carriage is charged to the buyer, paid to real 
     }
     // Who sells to whom: the market's flows against the old even split of each pool (every buyer from every seller by
     // its share of sales), carriage a ton at the same prices.
-    const R = freightRates(g), n = R.n, A = freightAllocOf(g);
-    const cost = (a, b) => { const r = R.pairs[a * n + b]; return r ? freightTonCost(g, r.parts) : null; };
+    const R = freightRates(g), n = R.n, A = freightAllocOf(g), SEA = fleetSea(g, R, null);
+    const cost = (a, b) => { const r = R.pairs[a * n + b]; return r ? freightPairTon(g, r, a, b, null, SEA) : null; };
     let made = 0, madeT = 0, even = 0, evenT = 0;
     const ex = {}, im = {};
     for (const k in A) {
@@ -4139,6 +4159,66 @@ test('real freight (14o step 2): carriage is charged to the buyer, paid to real 
   assert(r.madeAvg < r.evenAvg, 'buyers lean to sellers whose goods land cheaper: ' + [r.madeAvg, r.evenAvg]);
   assert(r.cut[0] === 0 && r.cut[1] === 0 && r.cut[2] === 0, 'no way to go, no trade: ' + r.cut);
   assert(r.keepNear === 1 && r.keepFar < 0.9, 'dear carriage leaves less wanted abroad, free carriage none: ' + [r.keepNear, r.keepFar]);
+});
+
+test('merchant fleets (14o step 3): ships carry every sea leg, are paid their hire, cost more when short, are built in yards, seized in blockades and saved', () => {
+  const r = run(`(() => {
+    const g = createGame('fleets', { size: 'small', countries: 12, model: 'archipelago' }); setPlayer(g, 0);
+    for (let i = 0; i < 24; i++) { tick(g); g.pending.length = 0; }
+    const al = g.countries.filter(c => c.alive), R = freightRates(g), S = fleetSea(g, R, null);
+    let own = 0, carried = 0, hulls = 0, withShips = 0, portless = 0, portlessShips = 0, earn = 0;
+    for (const c of al) {
+      const F = c.econ.fleet;
+      if (!F) continue;
+      own += F.own; carried += F.carried; hulls += F.hulls; earn += F.earn;
+      if (F.hulls > 0) withShips++;
+      if (!fleetPorts(g, c)) { portless++; if (F.hulls > 0) portlessShips++; }
+    }
+    // A sea pair's carriage with ships to spare (every fleet four times its size), and what it costs when every
+    // fleet loses three quarters of its ships (from plenty, so a world already short, its hire at the cap, still
+    // shows the rise).
+    let pair = null;
+    for (let i = 0; i < R.n * R.n && !pair; i++) { const x = R.pairs[i]; if (x && x.seaKm > 500) pair = [(i / R.n) | 0, i % R.n, x]; }
+    const keep = al.map(c => c.econ.fleet ? c.econ.fleet.hulls : 0);
+    for (const c of al) if (c.econ.fleet) c.econ.fleet.hulls *= 4;
+    const S1 = fleetSea(g, R, null), before = freightPairTon(g, pair[2], pair[0], pair[1], null, S1);
+    al.forEach((c, i) => { if (c.econ.fleet) c.econ.fleet.hulls = keep[i] * 0.25; });
+    const S2 = fleetSea(g, R, null), after = freightPairTon(g, pair[2], pair[0], pair[1], null, S2);
+    al.forEach((c, i) => { if (c.econ.fleet) c.econ.fleet.hulls = keep[i]; });
+    // The player's state line commissions a ship: paid now, built in the yards, the yards buy steel and pay wages.
+    const p = g.countries[0], havePort = fleetPorts(g, p) > 0, pool0 = p.econ.statePool, tr0 = p.treasury;
+    const res = havePort ? orderShips(g, 1) : { ok: false };
+    const yard0 = p.econ.fleet.yard.length, built0 = p.econ.fleet.built, pool1 = p.econ.statePool, tr1 = p.treasury;
+    tick(g); g.pending.length = 0;
+    const buy = p.econ.yardBuy ? Object.assign({}, p.econ.yardBuy) : null, wage = p.econ.yardWage;
+    for (let i = 0; i < 14; i++) { tick(g); g.pending.length = 0; }
+    const built = p.econ.fleet.built - built0;
+    // A blockade seizes and sinks the blockaded nation's ships; the blockader takes prizes.
+    const big = worldFleets(g), on = big[0].id, by = al.find(c => c.id !== on && fleetPorts(g, c) > 0).id;
+    const h0 = g.countries[on].econ.fleet.hulls, s0 = (g.countries[by].econ.fleet || {}).seized || 0;
+    g.blockades = [{ w: -1, by: [by], on, t: 0.8, m: g.month, land: [], via: [] }];
+    tickFleets(g);
+    const lostOn = h0 - g.countries[on].econ.fleet.hulls, prize = g.countries[by].econ.fleet.seized - s0;
+    g.blockades = [];
+    const sv = deserializeGame(serializeGame(g));
+    return { on: g.fleetsOn, own, carried, hulls, withShips, portless, portlessShips, earn, before, after, m1: S1.m, m2: S2.m, res: res.ok, havePort, pool0, pool1, tr0, tr1,
+      yard0, buy, wage, built, lostOn, h0, prize, svOn: sv.fleetsOn, svHulls: sv.countries[on].econ.fleet.hulls, hullsOn: g.countries[on].econ.fleet.hulls };
+  })()`);
+  assert(r.on != null && r.on <= 6, 'the fleets take over from the ports’ boats within the first months: ' + r.on);
+  assert(r.hulls > 0 && r.withShips >= 3, 'nations own merchant ships: ' + [r.hulls, r.withShips]);
+  assert(r.portlessShips === 0 || r.portless === 0, 'a nation without a port starts with no ships: ' + [r.portless, r.portlessShips]);
+  // Every week each ton-kilometre is booked to both ends' own trade and to the ships that carry it; the books are smoothed,
+  // so a nation that falls (its fleet taken, its books gone) leaves the two sums a hair apart.
+  assert(Math.abs(r.own - r.carried) <= 0.01 * r.own, 'every ton-kilometre of sea trade is carried by somebody’s ships: ' + [r.own, r.carried]);
+  assert(r.earn > 0, 'the ships earn their hire for their owners');
+  assert(r.m2 > r.m1 && r.after > r.before, 'with fewer ships the hire rises and sea carriage costs more: ' + [r.m1, r.m2, r.before, r.after]);
+  if (r.havePort) {
+    assert(r.res && r.yard0 >= 1 && (r.pool1 < r.pool0 || r.tr1 < r.tr0), 'commissioning a ship is paid at once and lays her down: ' + JSON.stringify([r.res, r.yard0, r.pool0, r.pool1]));
+    assert(r.buy && (r.buy.steel > 0 || r.buy.lumber > 0) && r.wage > 0, 'the yards buy steel or timber and pay shipwrights: ' + JSON.stringify(r.buy));
+    assert(r.built > 0, 'the ship is launched within the months she takes to build: ' + r.built);
+  }
+  assert(r.lostOn > 0 && r.prize > 0 && r.prize < r.lostOn, 'a blockade seizes or sinks ships, part of them taken as prizes: ' + [r.lostOn, r.prize]);
+  assert(r.svOn === r.on && Math.abs(r.svHulls - r.hullsOn) <= 1e-4 * r.hullsOn, 'the fleets are saved: ' + [r.svOn, r.svHulls, r.hullsOn]);
 });
 
 test('real freight: on a continent the drawn way follows the lane overland, by rail and road (regression: #396 flattened the links)', () => {
@@ -6315,6 +6395,81 @@ test('automatic research: the queue comes first, then the academy chooses; with 
   assert(r.idle == null, 'with the academy turned off, research waits for the player');
   assert(r.waits, 'a queued project waits for its prerequisites: ' + JSON.stringify(r));
   assert(r.len === r.max, 'the queue is short: ' + JSON.stringify(r));
+});
+
+test('technology spreads only along real ties: machines bought, skilled migrants and students abroad, never as a catch-up bonus', () => {
+  const r = run(`(() => {
+    const g = createGame('spread1', { size: 'small', countries: 8 });
+    tick(g); g.pending.length = 0;
+    const c = g.countries[0], o = g.countries[1], R = spreadState(c);
+    // o knows Assembly Lines, nobody else does; we are working on something else.
+    for (const x of g.countries) { ensureResearch(x).done = x === o ? ['assembly'] : []; x.research.current = null; x.research.secret = null; }
+    R.current = 'civilService'; R.learn = {}; R.from = {}; R.mig = {}; R.migY = {}; R.alumni = {}; R.abroad = [];
+    while (g.month % 12 === 0 || g.month % 12 === SPREAD.STUDY_MONTH) g.month++;
+    const key = o.id + ':' + c.id + ':' + GOOD_KEYS.indexOf('tools');
+    const toolsUse = (c.econ.D.tools || 0) * g.worldMarket.prices.tools / 1e6;
+    // No ties: nothing is learned, however far behind we are.
+    g._flows = { m: g.month, map: {} };
+    tickTechSpread(g);
+    const none = R.learn.assembly || 0;
+    // Machines: a fifth of the tools our works use come from o.
+    g._flows = { m: g.month, map: { [key]: [1, toolsUse * 0.2] } };
+    tickTechSpread(g);
+    const mach = R.learn.assembly || 0, machFrom = Object.keys(R.from.assembly || {});
+    // The same machines, with o keeping the technology for its own firms: nothing.
+    o.research.secret = { tech: 'assembly', until: g.month + 60 };
+    R.learn = {}; R.from = {};
+    tickTechSpread(g);
+    const secret = R.learn.assembly || 0;
+    o.research.secret = null;
+    // Skilled workers from o: counted as they cross, and they teach from the next year.
+    g._flows = { m: g.month, map: {} };
+    spreadMigrants(g, c.id, o.id, spreadBase(c).workers * 0.01);
+    R.migY = R.mig; R.mig = {}; R.learn = {}; R.from = {};
+    tickTechSpread(g);
+    const mig = R.learn.assembly || 0, migFrom = Object.keys(R.from.assembly || {});
+    // Students: sent in September to the nation that knows more, fees paid to its treasury, home four years later.
+    R.migY = {}; R.learn = {}; R.from = {};
+    o.uni = Math.max(o.uni || 0, (c.uni || 0) + 0.05); c.sec = Math.max(c.sec || 0, 0.3); c.policy.education = 4;
+    setRel(g, c.id, o.id, 20);
+    for (const x of g.countries) if (x !== c && x !== o) x.alive = false;
+    while (g.month % 12 !== SPREAD.STUDY_MONTH) g.month++;
+    const tC = c.treasury, tO = o.treasury;
+    tickTechSpread(g);
+    const sent = R.abroad.slice(), paidOut = tC - c.treasury, paidIn = o.treasury - tO;
+    g.month = sent.length ? sent[0].back : g.month;
+    tickTechSpread(g);
+    const alumni = R.alumni[o.id] ? { n: R.alumni[o.id].n, k: R.alumni[o.id].k.slice() } : null;
+    R.learn = {}; R.from = {};
+    while (g.month % 12 === 0 || g.month % 12 === SPREAD.STUDY_MONTH) g.month++;
+    tickTechSpread(g);
+    const stud = R.learn.assembly || 0;
+    // Our academy takes up the bank when it turns to the technology.
+    R.current = 'assembly'; R.progress = 0; R.learn.assembly = 100;
+    spreadIntoResearch(c);
+    const into = R.progress;
+    // A bank that covers the cost: our works adopt it without the academy.
+    R.current = 'civilService'; R.learn.assembly = TECHS.assembly.cost; R.from.assembly = { ['m:' + o.id]: TECHS.assembly.cost * 0.7, ['s:' + o.id]: TECHS.assembly.cost * 0.3 };
+    g._flows = { m: g.month, map: {} };
+    tickTechSpread(g);
+    const adopted = hasTech(c, 'assembly'), origin = c.research.origin.assembly, news = g.log.slice(-5).map(n => n.text).join(' | ');
+    // Saved with the game.
+    const g2 = deserializeGame(serializeGame(g)), c2 = g2.countries[0];
+    return { none, mach, machFrom, secret, mig, migFrom, sent, paidOut, paidIn, alumni, stud, into, adopted, origin, news, oid: o.id,
+      saved: !!(c2.research.origin && c2.research.origin.assembly && c2.research.alumni && c2.research.alumni[o.id]) };
+  })()`);
+  assert(r.none === 0, 'no ties, no know-how: ' + r.none);
+  assert(r.mach > 0 && r.machFrom.includes('m:' + r.oid), 'machines bought from a nation that knows it teach it: ' + JSON.stringify(r));
+  assert(r.secret === 0, 'a technology kept secret travels in no machines: ' + r.secret);
+  assert(r.mig > 0 && r.migFrom.includes('p:' + r.oid), 'skilled migrants teach it: ' + JSON.stringify(r));
+  assert(r.sent.length === 1 && r.sent[0].at === r.oid && r.sent[0].n >= 10, 'students go to the nation that knows more: ' + JSON.stringify(r.sent));
+  assert(r.paidOut > 0 && r.paidIn > 0, 'their fees and keep go from our treasury to the host: ' + r.paidOut + ' ' + r.paidIn);
+  assert(r.alumni && r.alumni.n > 0 && r.alumni.k.includes('assembly'), 'they come home knowing what their hosts knew: ' + JSON.stringify(r.alumni));
+  assert(r.stud > 0, 'and teach it: ' + r.stud);
+  assert(r.into >= 100, 'the academy takes up the bank: ' + r.into);
+  assert(r.adopted && r.origin && r.origin.own < 0.01 && r.origin.by[0][0] === r.oid && r.origin.by[0][1] === 'm', 'a full bank is adopted, and where it came from is kept: ' + JSON.stringify(r.origin));
+  assert(/adopts Assembly Lines, learned from the machines it buys from/.test(r.news), 'the news says where it came from: ' + r.news);
+  assert(r.saved, 'the ties and origins are saved');
 });
 
 test('war visuals, military summary, and seasons: fronts, arrows, pockets, counters, and read-only safety', () => {
@@ -9644,6 +9799,76 @@ test('deeper diplomacy step 1: the player asks AI nations, who answer by their a
   assert(r.claim && r.asks.borderClaim === 1, 'pressing a claim gets an answer: ' + JSON.stringify(r));
 });
 
+test('loans with conditions: customs pledged, an open door, goods from the lender\'s works, a budget ceiling; default and receivership', () => {
+  const r = run(`(() => {
+    const g = createGame('loanterms-1', { size: 'small', countries: 8 });
+    setPlayer(g, 0);
+    for (let m = 0; m < 8; m++) { tick(g); g.pending.length = 0; }
+    const alive = g.countries.filter(c => c.alive && c.id !== 0).sort((x, y) => (y.gdpNom || y.gdp) - (x.gdpNom || x.gdp));
+    const L = alive[0], B = alive[alive.length - 1], P = g.countries[0];
+    const ready = () => { L.econ.reserves = reserveTarget(L) * 6; L.econ.payCrisis = null; L.debt.crisis = 0; L.lentAt = null; setRel(g, L.id, B.id, 30); };
+    const accept = (term, X) => { ready(); X = X || B; const ev = eventById('loanTerms'); resolveEventFor(g, X, ev, 0, { from: L.id, term, amt: apLoanAmount(L), rate: term === 'customs' ? LOAN_TERMS.RATE_SECURED : LOAN_TERMS.RATE, _setup: true }); return (g.reparations || []).filter(x => x.loan && x.from === X.id && x.to === L.id && x.term === term).pop(); };
+    // Customs pledged: a loan with the term, a tie in the lender's influence.
+    B.econ.tariffRev = Math.max(B.econ.tariffRev || 0, 0.01);
+    const cu = accept('customs');
+    const tie = loanTermsTie(g, L, B), infTerms = influenceOf(g, L, B).parts.terms;
+    // A year with no foreign currency to pay: arrears, then a default, then the lender's answer (customs, as pledged).
+    let defaulted = false, rx = null;
+    for (let m = 0; m < 14 && !defaulted; m++) { g.month++; B.econ.reserves = 0; B.econ.stateFx = 0; tickReparations(g); defaulted = cu.def != null || cu.rx != null; }
+    const banned = APPROACH_TARGETS.loanPlea(g, B, L) === 0;
+    if (cu.def != null) resolveEventFor(g, L, eventById('loanDefault'), 1, { from: B.id, loan: cu.id, _setup: true });
+    rx = cu.rx;
+    // The receivership takes the customs duties: the lender's foreign currency grows, the balance falls.
+    B.econ.reserves = 50; B.econ.tariffRev = 0.02; const fxL0 = L.econ.stateFx || 0, rx0 = cu.rx;
+    tickReparations(g);
+    const collected = (L.econ.stateFx || 0) - fxL0, rxFell = cu.rx < rx0;
+    // The open door: the borrower waives its whole tariff on the lender's goods.
+    B.policy.tariff = 0.2;
+    const op = accept('open');
+    const X = tradeAccess(g), door = X && X.deal.get(B.id + ':' + L.id);
+    // Tied: half paid in goods the lender's works make, ordered over a year.
+    const C = alive[alive.length - 2];
+    const lTax0 = L.treasury;
+    const ti = (() => { ready(); setRel(g, L.id, C.id, 30); return makeLoan(g, L, C, LOAN_TERMS.RATE, 'tied') > 0 ? (g.reparations || []).filter(x => x.loan && x.from === C.id && x.term === 'tied').pop() : null; })();
+    const tiedLeft0 = ti && ti.tied && ti.tied.left;
+    tickLoanTerms(g);
+    const ordered = !!(L.econ.loanBuy && Object.keys(L.econ.loanBuy).length), shipped = !!(C.econ.aidIn && Object.keys(C.econ.aidIn).length);
+    for (let m = 0; m < 12; m++) tickLoanTerms(g);
+    const tiedDone = ti && !ti.tied;
+    // A budget ceiling: AI governments keep to it through the lenders' rule; a year over it calls the loan in.
+    const D = alive[1];
+    D.budget = Object.assign({}, D.budget || {}, { net: -perYear(0.08 * (D.gdpNom || D.gdp)) });
+    const au = (() => { ready(); setRel(g, L.id, D.id, 30); makeLoan(g, L, D, LOAN_TERMS.RATE, 'austerity'); return (g.reparations || []).filter(x => x.loan && x.from === D.id && x.term === 'austerity').pop(); })();
+    tickLoanTerms(g);
+    const capped = D.loanCap === LOAN_TERMS.CEILING && deficitRoom(D, 'stimulus') <= LOAN_TERMS.CEILING;
+    for (let m = 0; m < 12; m++) { D.budget.net = -perYear(0.08 * (D.gdpNom || D.gdp)); tickLoanTerms(g); }
+    const called = !!au.called && au.months === 0 && au.arr > 0;
+    // The player asked: an AI lender's conditions come as a dialog, and accepting borrows.
+    P.econ.tariffRev = Math.max(P.econ.tariffRev || 0, 0.01); ready();
+    offerLoanTerms(g, L, P, 'customs', false);
+    const item = g.pending.find(p => p.type === 'event' && p.id === 'loanTerms');
+    const n0 = g.reparations.length;
+    if (item) resolveEvent(g, item, 0);
+    const playerLoan = g.reparations.slice(n0).find(x => x.loan && x.from === 0 && x.term === 'customs');
+    // The player can throw off the conditions: the loan falls due at once.
+    const rep = playerLoan ? performDiplo(g, 'repudiateTerms', L.id) : null;
+    const saved = deserializeGame(serializeGame(g));
+    const sig = R => JSON.stringify((R || []).map(x => [x.id, x.from, x.to, x.term || null, Math.round(x.months), !!x.tied, x.rx != null, !!x.called, x.arrSince == null ? null : x.arrSince]));
+    const kept = sig(saved.reparations) === sig(g.reparations);
+    for (let m = 0; m < 24; m++) { tick(g); g.pending.length = 0; }
+    return { term: cu && cu.term, tie, infTerms, defaulted, banned, rx, collected, rxFell, door, op: !!op, tiedLeft0, ordered, shipped, tiedDone, lPaid: lTax0 > L.treasury, capped, called,
+      dialog: !!item, playerLoan: !!playerLoan, repudiated: !!(playerLoan && playerLoan.called), repMsg: rep && rep.msg, kept, sane: __sane(g) };
+  })()`);
+  assert(r.term === 'customs' && r.tie > 0 && r.infTerms > 0, 'a customs-pledged loan is a tie in the lender\'s influence: ' + JSON.stringify(r));
+  assert(r.defaulted && r.banned, 'a year of arrears is a default, and the defaulter cannot borrow from that lender: ' + JSON.stringify(r));
+  assert(r.rx > 0 && r.collected > 0 && r.rxFell, 'pledged customs are taken over and their duties paid to the lender: ' + JSON.stringify(r));
+  assert(r.op && r.door === 1, 'an open door waives the borrower\'s whole tariff on the lender\'s goods: ' + JSON.stringify(r));
+  assert(r.tiedLeft0 > 0 && r.ordered && r.shipped && r.tiedDone, 'a tied loan orders goods from the lender\'s works and ships them over a year: ' + JSON.stringify(r));
+  assert(r.capped && r.called, 'a budget ceiling caps the deficit the AI allows itself, and a year over it calls the loan: ' + JSON.stringify(r));
+  assert(r.dialog && r.playerLoan && r.repudiated, 'the player decides on conditions in a dialog and can repudiate them: ' + JSON.stringify(r));
+  assert(r.kept && !r.sane.length, 'loans and their conditions are saved, and the world stays sane: ' + JSON.stringify(r));
+});
+
 test('deeper diplomacy step 2: relations remember what nations did, and the memory fades', () => {
   const r = run(`(() => {
     const g = createGame('mem-1', { size: 'small', countries: 8 });
@@ -10161,6 +10386,99 @@ test('the people already there (14f step 3): a minority of the claimant on land 
   assert(!r.sane.length, 'sane: ' + r.sane.slice(0, 3).join(', '));
 });
 
+test('colonies that pay (14f step 4): works, labour regimes and their dead, profit sent home, settlers who take land, chartered companies', () => {
+  const r = run(`(() => {
+    const g = createGame('col-4', { size: 'small', countries: 8, unclaimed: 'much' }); setPlayer(g, 0);
+    for (let m = 0; m < 2; m++) { tick(g); g.pending.length = 0; }
+    const P = g.world.provinces;
+    let c = null, p = null;
+    for (const x of g.countries) { if (!x.alive || x.native) continue; const t = P.find(q => q.owner < 0 && (q.res.arable || 0) >= 2 && !expeditionBlocked(g, x, q) && !expeditionPlan(g, x, q, 'strong').tooMany); if (t) { c = x; p = t; break; } }
+    setPlayer(g, c.id);
+    for (const o of g.countries) if (o.colonies) o.colonies.exp = o.colonies.exp.filter(e => e.prov !== p.id);
+    sendExpedition(g, p.id, 'strong');
+    for (let m = 0; m < 24 && p.owner !== c.id; m++) { tick(g); g.pending.length = 0; }
+    const G = c.colonies.gar[p.id];
+    const owned = p.owner === c.id && !!G;
+    // The player's colony starts held for its yield, with wage labour.
+    tick(g); g.pending.length = 0;
+    const start = { kind: G.kind, labor: G.labor };
+    // Its works: a plantation laid out, worked by the colonized, its goods sold into our market.
+    if (!p.buildings.some(b => b.t === 'plantation')) addBuilding(p, 'plantation', 2, false);
+    for (const b of p.buildings) { b.own = undefined; }
+    p.pops.laborers = Math.max(p.pops.laborers || 0, 5000);
+    // No owners live there: the profit goes home.
+    p.pops.capitalists = 0; p.pops.landowners = 0;
+    ensureLaws(c); c.laws.citizenship = 'equal';
+    const refusedBound = !colonyPolicy(g, p.id, 'labor', 'bound').ok;
+    for (let m = 0; m < 3; m++) { tick(g); g.pending.length = 0; }
+    const wageTaken = G.led.taken, yield0 = G.led.y, remit0 = g.stats.colonyRemit || 0;
+    // Plantation labour, once the law allows it: the hands' pay withheld, and the dead.
+    c.laws.citizenship = 'restricted';
+    const bound = colonyPolicy(g, p.id, 'labor', 'bound'), refusedForced = !colonyPolicy(g, p.id, 'labor', 'forced').ok;
+    const taken0 = g.stats.colonyTaken || 0;
+    for (let m = 0; m < 6; m++) { tick(g); g.pending.length = 0; }
+    const taken = (g.stats.colonyTaken || 0) - taken0, deadBound = (G.dead || {}).bound || 0;
+    // Forced labour under a law of persecution: as many as the garrison can guard.
+    c.laws.citizenship = 'persecution';
+    const forced = colonyPolicy(g, p.id, 'labor', 'forced');
+    G.men = Math.max(G.men, 500);
+    for (let m = 0; m < 3; m++) { tick(g); g.pending.length = 0; }
+    const T = colonyTerms(g, c, p), deadForced = (G.dead || {}).forced || 0;
+    // The law changed back: the regime follows it.
+    c.laws.citizenship = 'equal';
+    const follows = colonyLabor(c, G) === 'wages';
+    // Settlers: the home country's peasants come and take land; the people there are pushed off it.
+    const share0 = p.cult[c.culture] || 0;
+    const kind = colonyPolicy(g, p.id, 'kind', 'settle');
+    for (let m = 0; m < 36 && !(G.settlers > 0 && G.pushed > 0); m++) { tick(g); g.pending.length = 0; }
+    const settled = { settlers: G.settlers || 0, pushed: G.pushed || 0, share: (p.cult[c.culture] || 0) - share0 };
+    // They are the nation's own people: the province they leave loses its own culture's people only, and they bring its faith.
+    const src = homeCrowding(g, c, true).p;
+    const cnt = (q, k) => q.pop * (q.cult[k] || 0) / Object.values(q.cult).reduce((x, y) => x + y, 0);
+    const others = q => Object.keys(src.cult).filter(k => k != c.culture).reduce((x, k) => x + cnt(q, k), 0);
+    const pop0 = src ? src.pop : 0, own0 = src ? cnt(src, c.culture) : 0, oth0 = src ? others(src) : 0;
+    if (src) settleColony(g, c, p, G);
+    const leavers = src ? { left: pop0 - src.pop, own: own0 - cnt(src, c.culture), others: oth0 - others(src), faith: Object.keys(src.rel).every(k => p.rel[k] > 0) } : null;
+    // A chartered company: founded with the investors' money, it pays the garrison and keeps the colony's works.
+    c.laws.citizenship = 'restricted';
+    c.econ.investPool += charterCapital(g, c, p, G) * 2;
+    const tr0 = c.treasury;
+    const charter = colonyPolicy(g, p.id, 'charter');
+    const f = firmById(g, G.co);
+    const company = !!f && (f.charter || []).includes(p.id) && G.labor === 'bound';
+    const lobby = !!f && firmLawPrefs(f).citizenship && firmLawView(c, f, 'citizenship', 'equal') < 0;
+    const playerLabor = !colonyPolicy(g, p.id, 'labor', 'wages').ok;
+    for (let m = 0; m < 3; m++) { tick(g); g.pending.length = 0; }
+    const paid = G.coPaid || 0;
+    const back = deserializeGame(serializeGame(g)), BG = back.countries[c.id].colonies.gar[p.id];
+    const saved = BG.co === G.co && BG.kind === 'settle' && BG.dead && BG.dead.bound > 0 && (back.countries[c.id].firms || []).some(x => x.id === G.co && (x.charter || []).includes(p.id));
+    const revoke = colonyPolicy(g, p.id, 'revoke');
+    const revoked = G.co == null && !(f.charter || []).length && (f.ch.mem || []).some(x => x.k === 'charterRevoked');
+    const news = g.log.filter(l => l.text.includes(p.name)).map(l => l.text);
+    return { owned, start, refusedBound, wageTaken, yield0, remit: (g.stats.colonyRemit || 0) - remit0, bound: bound.ok, refusedForced, taken, deadBound, forced: forced.ok, T: { forced: T.forced, bound: T.bound, cut: T.cut }, deadForced, follows,
+      kind: kind.ok, settled, leavers, yrDead: G.yrDead > 0 && Math.abs((BG.yrDead || 0) - G.yrDead) < 1e-5 * G.yrDead, charter: charter.ok, msg: charter.msg, company, lobby, playerLabor, paid, saved, revoke: revoke.ok, revoked, news, sane: __sane(g) };
+  })()`);
+  assert(r.owned, 'the land is claimed and garrisoned');
+  assert(r.start.kind === 'extract' && r.start.labor === 'wages', 'the player\'s colony starts held for its yield, with wage labour: ' + JSON.stringify(r.start));
+  assert(r.refusedBound, 'plantation labour needs a citizenship law that allows it');
+  assert(r.yield0 > 0 && r.wageTaken === 0, 'its works yield goods, and wage labour withholds nothing: ' + r.yield0 + ' / ' + r.wageTaken);
+  assert(r.remit > 0, 'with no owners living there, the profit goes home');
+  assert(r.bound && r.refusedForced, 'restricted citizenship allows plantation labour, not forced labour');
+  assert(r.taken > 0 && r.deadBound > 0, 'plantation labour withholds the hands\' pay and kills: ' + r.taken + ' / ' + r.deadBound);
+  assert(r.forced && r.T.forced > 0 && r.T.cut > 0 && r.deadForced > 0, 'forced labour under persecution, as far as the garrison can guard, and its dead: ' + JSON.stringify(r.T) + ' ' + r.deadForced);
+  assert(r.follows, 'the regime follows the law back to wages');
+  assert(r.kind && r.settled.settlers > 0 && r.settled.pushed > 0 && r.settled.share > 0, 'settlers come, take land and push the people off it: ' + JSON.stringify(r.settled));
+  assert(r.leavers && r.leavers.left >= 1 && Math.abs(r.leavers.own - r.leavers.left) < 1e-6 * r.leavers.left + 1e-6 && Math.abs(r.leavers.others) < 1e-6 * r.leavers.left + 1e-6 && r.leavers.faith,
+    'the settlers are the nation\'s own people, taken out of its culture at home, and bring their province\'s faith: ' + JSON.stringify(r.leavers));
+  assert(r.charter && r.company && r.playerLabor, 'a chartered company takes the colony and sets its labour: ' + r.msg);
+  assert(r.lobby, 'the company wants the citizenship law that keeps its hands cheap');
+  assert(r.paid > 0, 'the company pays for the garrison');
+  assert(r.saved && r.yrDead, 'a save keeps the colony\'s choices, its dead (the year\'s toll too) and its company');
+  assert(r.revoke && r.revoked, 'the state takes it back, and the company\'s owner remembers');
+  assert(r.news.some(t => /gives .* to run at its own cost/.test(t)), 'the news tells it');
+  assert(!r.sane.length, 'sane: ' + r.sane.slice(0, 3).join(', '));
+});
+
 test('great-power crises (16b): a crisis arises from kin and debts, sides follow stakes, each ending does what it should', () => {
   const r = run(`(() => {
     const out = {};
@@ -10422,7 +10740,9 @@ test("the state's services (14m step 2): the health budget hires the practices' 
 
 test('social reforms step 3: working hours spread the work, child labor leaves the works for school', () => {
   const r = run(`(() => {
-    const g = createGame('work-laws-1', { size: 'small', countries: 8 });
+    // World 'work-laws-2' (December 13, 2026; was 'work-laws-1'): in '-1' the 24-month twins' pay per worker came out
+    // even once sea carriage changed (merchant fleets, 14o step 3), while '-2' and '-3' show the law's effect on main and since.
+    const g = createGame('work-laws-2', { size: 'small', countries: 8 });
     for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
     const out = {};
     out.allPresets = Object.keys(LAW_PRESETS).every(k => LAW_CATS.hours.opts[LAW_PRESETS[k].hours] && LAW_CATS.childLabor.opts[LAW_PRESETS[k].childLabor]);
@@ -11186,29 +11506,170 @@ test('the 1900 start: crowns and property franchises, real countries on Earth, n
   assert(/^absMonarchy none secret persecution/.test(E.RU) && /^constMonarchy property/.test(E.JP) && /^junta none/.test(E.MX) && /^democracy universal \w+ restricted/.test(E.US) && /^constMonarchy universal/.test(E.DE), 'Earth\'s real countries start as they stood in 1900: ' + JSON.stringify(E));
 });
 
+test('war aims: AI wars come from named reasons that other systems measure, carry their aim and shape the peace', () => {
+  const r = run(`(() => {
+    const g = createGame('aims-1', { size: 'small', countries: 8 });
+    for (let m = 0; m < 4; m++) { tick(g); g.pending.length = 0; }
+    // Two neighbours, neither the player, the first with a province of the second on its border.
+    let a = null, b = null, border = null;
+    for (const x of g.countries) {
+      if (!x.alive || x.id === g.player || a) continue;
+      for (const n of getNeighbors(g, x.id)) {
+        const y = g.countries[n];
+        if (!y.alive || y.id === g.player) continue;
+        const p = g.world.provinces.find(q => q.owner === y.id && q.neighbors.some(k => g.world.provinces[k].owner === x.id));
+        if (p) { a = x; b = y; border = p; break; }
+      }
+    }
+    a.allies = a.allies.filter(id => id !== b.id); b.allies = b.allies.filter(id => id !== a.id);
+    a.claims = []; a.extDebt = {}; b.extDebt = {}; a.leader.demagogue = false; a.gov = 'fascist';
+    if (a.movements && a.movements.nationalist) a.movements.nationalist.support = 0;
+    g.chronicle = [];
+    const ks = R => R.pro.map(x => x.k);
+    const base = warReasons(g, a, b);
+    const p0 = warWill(g, a, b, 2).p;
+    // Kin and claims.
+    a.claims = [border.id];
+    const withClaim = warReasons(g, a, b), claimAim = warAimOf(g, a, b, withClaim);
+    const p1 = warWill(g, a, b, 2).p;
+    a.claims = [];
+    // A good we cannot get that they have to spare, and then ban.
+    const gk = 'coal';
+    a.econ.fulfill[gk] = 0.3; a.econ.D[gk] = Math.max(a.econ.D[gk] || 0, 1e6); b.econ.S[gk] = (b.econ.D[gk] || 0) + 1e6;
+    const good = warReasons(g, a, b).pro.find(x => x.k === 'good');
+    b.econ.exportBans = b.econ.exportBans || {}; b.econ.exportBans[gk] = true;
+    const banned = warReasons(g, a, b).pro.find(x => x.k === 'good');
+    delete b.econ.exportBans[gk];
+    // Their embargo on selling it to us (embargo.js) counts once it is in force, and even when they have none to spare.
+    const em = declareEmbargo(g, b, a, gk, 'sell');
+    const emPending = warReasons(g, a, b).pro.find(x => x.k === 'good');
+    g.month += 1;
+    const embargoed = warReasons(g, a, b).pro.find(x => x.k === 'good');
+    const spareS = b.econ.S[gk]; b.econ.S[gk] = b.econ.D[gk] || 0;
+    const emNoSpare = warReasons(g, a, b).pro.find(x => x.k === 'good');
+    g.embargoes = g.embargoes.filter(e => e !== em);
+    const noSpare = warReasons(g, a, b).pro.find(x => x.k === 'good');
+    b.econ.S[gk] = spareS; g.month -= 1;
+    a.econ.fulfill[gk] = 1;
+    // A debt they defaulted on.
+    b.extDebt[a.id] = a.gdp * 0.05; b.extDefaulted = g.month;
+    const debt = warReasons(g, a, b).pro.find(x => x.k === 'debt');
+    const debtAim = warAimOf(g, a, b, warReasons(g, a, b));
+    b.extDebt = {}; b.extDefaulted = null;
+    // Who pushes at home: a demagogue.
+    a.leader.demagogue = true; const dem = ks(warReasons(g, a, b)).includes('demagogue'); a.leader.demagogue = false;
+    // Reasons against: trade with them and free voters.
+    const gi = GOOD_KEYS.indexOf('grain');
+    g._flowAvg = g._flowAvg || {}; g._flowAvg[a.id + ':' + b.id + ':' + gi] = [1, monthlyOf(a.gdp) * 0.05];
+    const trade = warReasons(g, a, b).con.find(x => x.k === 'trade');
+    const pTrade = warWill(g, a, b, 2).p;
+    delete g._flowAvg[a.id + ':' + b.id + ':' + gi];
+    a.gov = 'democracy'; const voters = warReasons(g, a, b).con.some(x => x.k === 'voters'); a.gov = 'fascist';
+    // Systems still being built are read behind guards: a dynastic claim, a client drifting to a rival.
+    // A dynastic claim in the royal marriages' shape counts only when it is a cause: a passed-over line, not blood
+    // married into a house that still reigns.
+    // The real functions, where those systems are merged, are put back afterwards (a function declared in a script
+    // cannot be deleted from the global object, so a stub would stay for every later test).
+    const realFn = {}; for (const k of ['dynasticClaim', 'influenceOf', 'influencesOver', 'spherePatron']) realFn[k] = typeof globalThis[k] === 'function' ? globalThis[k] : null;
+    const restoreFn = k => { if (realFn[k]) globalThis[k] = realFn[k]; else delete globalThis[k]; };
+    globalThis.dynasticClaim = () => ({ strength: 0.8, cause: true, reigning: false, why: 'our queen is the last of their old line' });
+    const crown = warReasons(g, a, b).pro.find(x => x.k === 'crown');
+    globalThis.dynasticClaim = () => ({ strength: 1, cause: false, reigning: true, why: 'our prince stands first in their blood' });
+    const kinOnly = warReasons(g, a, b).pro.some(x => x.k === 'crown');
+    restoreFn('dynasticClaim');
+    // The arms lobby: the named firms that live on the army's orders (contracts.js), not their bare output.
+    const keepLobby = armsLobby;
+    armsLobby = () => ({ firms: [{ f: { name: 'Testworks Arsenal' }, share: 0.4, jobs: 800 }], jobs: 320, orders: 1, ofGdp: 0.005 });
+    const arms = warReasons(g, a, b).pro.find(x => x.k === 'arms');
+    armsLobby = () => ({ firms: [], jobs: 0, orders: 0, ofGdp: 0 });
+    const noLobby = warReasons(g, a, b).pro.some(x => x.k === 'arms');
+    armsLobby = keepLobby;
+    globalThis.influenceOf = (game, p, c) => ({ total: p === a.id ? 30 : 5 });
+    const third = g.countries.find(x => x.alive && x.id !== a.id && x.id !== b.id).id;
+    globalThis.influencesOver = () => [{ id: a.id, inf: 30 }, { id: third, inf: 28 }];
+    globalThis.spherePatron = (game, id) => id === b.id ? a.id : null;
+    const client = warReasons(g, a, b).pro.find(x => x.k === 'client');
+    // A nation in a third power's sphere is no client of ours, however much influence we hold there.
+    globalThis.spherePatron = (game, id) => id === b.id ? third : null;
+    const notOurs = warReasons(g, a, b).pro.some(x => x.k === 'client');
+    restoreFn('influenceOf'); restoreFn('influencesOver'); restoreFn('spherePatron');
+    globalThis.dynasticClaim = () => { throw new Error('not yet'); };
+    const safe = warReasons(g, a, b).pro.every(x => x.k !== 'crown');
+    restoreFn('dynasticClaim');
+    // The AI's decision uses the will, and the war carries the aim into the news and the record.
+    a.claims = [border.id];
+    const keep = warWill;
+    warWill = (game, x, y, ratio, ap) => Object.assign(keep(game, x, y, ratio, ap), { p: x === a && y === b ? 1 : 0 });
+    for (const w of g.wars.slice()) if (w.a.includes(a.id) || w.b.includes(a.id) || w.a.includes(b.id) || w.b.includes(b.id)) endWar(g, w, 'peace');
+    delete g.truces[truceKey(a.id, b.id)];
+    a.stability = 70; a.monthsInRegime = 24; a.overlord = null; b.overlord = null; a.army = b.army * 6 + 50000; a.actionWaits = {};
+    if (a.waits) a.waits = {};
+    setRel(g, a.id, b.id, -90);
+    tickDiplomacy(g);
+    warWill = keep;
+    const war = g.wars.find(w => w.a[0] === a.id && w.b.includes(b.id));
+    const news = g.log.slice(-40).map(n => n.text).find(t => /bring its people/.test(t) && t.includes(a.name));
+    const rec = (g.chronicle || []).find(x => x.t === 'war' && x.d && x.d.aim);
+    // The peace follows the aim: the claimed province first.
+    const terms = war ? aimTerms(g, war, a.id, b.id, { provinces: 1, reparations: false }, 40) : null;
+    const before = border.owner;
+    if (terms) applyPeaceTerms(g, a.id, b.id, terms);
+    const took = border.owner === a.id;
+    const debtTerms = war ? aimTerms(g, Object.assign({}, war, { aim: { kind: 'debt', by: a.id, on: b.id } }), a.id, b.id, { provinces: 1, reparations: false }, 40) : null;
+    const crownTerms = war ? aimTerms(g, Object.assign({}, war, { aim: { kind: 'crown', by: a.id, on: b.id } }), a.id, b.id, { provinces: 1 }, 60) : null;
+    const defender = war ? aimTerms(g, war, b.id, a.id, { provinces: 1 }, 40) : null;
+    return { base: ks(base), p0, p1, claim: ks(withClaim).includes('claims'), claimAim, good: good && [good.good, good.w], banned: banned && banned.w, debt: !!debt, debtAim: debtAim.kind, dem, trade: !!trade, pTrade,
+      voters, crown: crown && [crown.w, crown.label], kinOnly, arms: arms && [arms.w, arms.label], noLobby, client: client && client.w, notOurs, safe,
+      emPending: emPending && emPending.w, embargoed: embargoed && [embargoed.w, embargoed.label], emNoSpare: emNoSpare && [emNoSpare.w, emNoSpare.label], noSpare: !!noSpare, war: !!war, aim: war && war.aim, news: !!news, rec: rec && rec.d.aim, stat: g.stats.warAims, terms, before, took, debtTerms, crownTerms, defender, border: border.id };
+  })()`);
+  const J = JSON.stringify(r);
+  assert(r.claim && r.claimAim.kind === 'claims' && r.claimAim.prov === r.border, 'our people across the border are a reason, and the aim names the province: ' + J);
+  assert(r.p1 > r.p0 * 1.5, 'a claim makes war more likely: ' + J);
+  assert(r.good && r.good[0] === 'coal' && r.good[1] > 0 && r.banned > r.good[1], 'a good we cannot get is a reason, more so when they ban its export: ' + J);
+  assert(r.debt && r.debtAim === 'debt', 'a defaulted debt is a reason and an aim: ' + J);
+  assert(r.dem, 'a demagogue in power pushes: ' + J);
+  assert(r.trade && r.pTrade < r.p0, 'the trade a war would end holds them back: ' + J);
+  assert(r.voters, 'free voters hold a government back: ' + J);
+  assert(r.embargoed && r.embargoed[0] > r.emPending && /they embargo it/.test(r.embargoed[1]), 'their embargo, once in force, makes a good we lack a stronger reason, named: ' + J);
+  assert(r.emPending === r.good[1], 'an embargo not yet in force changes nothing: ' + J);
+  assert(r.emNoSpare && /they embargo it/.test(r.emNoSpare[1]) && !/to spare/.test(r.emNoSpare[1]) && !r.noSpare, 'an embargoed good counts even when they have none to spare, and only then: ' + J);
+  assert(r.crown && r.crown[0] > 0 && /last of their old line/.test(r.crown[1]) && !r.kinOnly, 'a dynastic claim counts when it is a cause, not for blood married into a reigning house: ' + J);
+  assert(r.arms && r.arms[0] > 0 && /Testworks Arsenal/.test(r.arms[1]) && !r.noLobby, 'the arms lobby is the firms living on the army\'s orders: ' + J);
+  assert(r.client > 0, 'spheres are read when they exist: ' + J);
+  assert(!r.notOurs, 'a nation in a third power\'s sphere is no client of ours: ' + J);
+  assert(r.safe, 'a missing or failing reader counts as nothing: ' + J);
+  assert(r.war && r.aim && r.aim.kind === 'claims' && r.news && r.rec === 'claims' && r.stat.claims >= 1, 'the AI declares war with its aim, named in the news and the record: ' + J);
+  assert(r.terms && r.terms.prefer && r.terms.prefer[0] === r.border && r.took, 'the peace hands over the province the war was for: ' + J);
+  assert(r.debtTerms.reparations && !r.debtTerms.provinces, 'a war for a debt asks reparations: ' + J);
+  assert(r.crownTerms.subjugate, 'a war for a crown, won well, makes them a subject: ' + J);
+  assert(!r.defender.prefer && !r.defender.aim, 'a defender who wins asks as before: ' + J);
+});
+
 test('embargoes, trade agreements and blockades cut real supplies pair by pair (17 step 4)', () => {
   const r = run(`(() => {
     // The pair-by-pair sharing gives the pool's own answer when nothing restricts it, and respects cuts and quotas.
-    const X0 = { all: new Map(), good: {}, block: new Map(), deal: new Set() };
+    const X0 = { all: new Map(), good: {}, block: new Map(), deal: new Map() };
     const S = [[1, 10, 1], [2, 30, 1]], B = [[3, 20, 0], [4, 10, 0]];
     const A0 = tradeAllocate(X0, 'oil', S, B, false);
     const pooled = exportShares(S.map(x => x.slice()), 30);
     const same = Math.abs(A0.sold.get(1) / 10 - pooled[1]) < 1e-9 && Math.abs(A0.sold.get(2) / 30 - pooled[2]) < 1e-9 && Math.abs(A0.got.get(3) - 20) < 1e-9;
-    const X1 = { all: new Map(), good: { oil: new Map([[3, new Map([[2, 0]])]]) }, block: new Map(), deal: new Set() };
+    const X1 = { all: new Map(), good: { oil: new Map([[3, new Map([[2, 0]])]]) }, block: new Map(), deal: new Map() };
     const A1 = tradeAllocate(X1, 'oil', S, B, false);
     const cut = !A1.pairs.some(([s, b]) => s === 2 && b === 3) && A1.got.get(3) <= 10 + 1e-9 && Math.abs(A1.got.get(4) - 10) < 1e-9;
-    const X2 = { all: new Map(), good: {}, block: new Map([[3, { leak: 0.25, land: new Set([1]) }]]), deal: new Set() };
+    const X2 = { all: new Map(), good: {}, block: new Map([[3, { leak: 0.25, land: new Set([1]) }]]), deal: new Map() };
     const A2 = tradeAllocate(X2, 'oil', S, B, false);
     const bySea = A2.pairs.filter(([s, b]) => b === 3 && s === 2).reduce((t, x) => t + x[2], 0), byLand = A2.pairs.filter(([s, b]) => b === 3 && s === 1).reduce((t, x) => t + x[2], 0);
     const quota = bySea <= 0.25 * 20 + 1e-9 && byLand > 0;
-    const X3 = { all: new Map(), good: {}, block: new Map(), deal: new Set(['3:1']) };
+    const X3 = { all: new Map(), good: {}, block: new Map(), deal: new Map([['3:1', EMBARGO.DEAL_CUT]]) };
     const A3 = tradeAllocate(X3, 'oil', [[1, 30, 1], [2, 30, 1]], [[3, 20, 0.4], [4, 20, 0.4]], true);
     const leans = A3.pairs.filter(([s, b]) => b === 3 && s === 1)[0][2] > A3.pairs.filter(([s, b]) => b === 3 && s === 2)[0][2] && A3.deal.get(3) > 0;
 
     // In a running world: the nation that sells most of a good to someone who leans on it embargoes it.
-    const g = createGame('embargo-test', { size: 'small', countries: 10 });
+    let g = createGame('embargo-test', { size: 'small', countries: 10 });
     setPlayer(g, 0);
     for (let m = 0; m < 30; m++) { tick(g); g.pending.length = 0; }
+    // Two reloaded twins, the embargo in one: a live game and its reloaded copy can drift apart on their own.
+    g = deserializeGame(serializeGame(g));
     let best = null;
     for (const t of g.countries) if (t.alive && t.id !== 0 && !isAtWar(g, t.id)) for (const k of ['oil', 'fuel', 'coal', 'steel', 'tools', 'grain', 'clothes', 'chemicals', 'iron', 'timber']) {
       const top = goodPartners(g, t.id, GOOD_KEYS.indexOf(k)).buy[0];
@@ -11302,7 +11763,7 @@ test('peace treaties with written terms: goods, open ports, a demilitarized bord
     const inf0 = g1.countries[B].infamy || 0;
     repudiateTreaty(g1, T);
     const torn = T.broken != null && T.cl.filter(cl => TREATY_BURDENS[cl.k]).every(cl => cl.x) && !g1.reparations.some(x => x.tr === T.id && x.months > 0)
-      && (g1.countries[B].infamy || 0) > inf0 && memoryItems(g1, A, B).some(x => x.t === 'treatyBroken') && !dealCutOf(tradeAccess(g1) || { deal: new Set() }, B, A);
+      && (g1.countries[B].infamy || 0) > inf0 && memoryItems(g1, A, B).some(x => x.t === 'treatyBroken') && !dealCutOf(tradeAccess(g1) || { deal: new Map() }, B, A);
     // Carried out to the end: remembered as trust.
     const g4 = deserializeGame(save); g4.player = -1;
     applyPeaceTerms(g4, A, B, { provinces: 0, reparations: true, ports: true, drafted: true });

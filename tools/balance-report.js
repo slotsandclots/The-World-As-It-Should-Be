@@ -22,6 +22,9 @@ for (let i = FROM; i < FROM + SEEDS; i++) {
     // Count events from every news item, not just the 600 the game keeps.
     const FULL = [], keepNews = logNews;
     logNews = (game, text, kind, ids) => { FULL.push({ m: game.month, text, kind: kind || 'info', ids: ids || [] }); keepNews(game, text, kind, ids); };
+    // Wars of aggression (every declared war but a coalition's or a subject's bid for independence), and how they end.
+    let aggrWars = 0; const aggrRec = [], keepDeclare = declareWar;
+    declareWar = (game, a, b, o) => { const w = keepDeclare(game, a, b, o); if (!(o && o.coalition)) { aggrWars++; aggrRec.push(w); } return w; };
     const months = ${YEARS} * 12, t = Date.now();
     const free0 = g.world.provinces.filter(p => p.owner < 0).length;
     ensurePeoples(g); tickPeoples(g);
@@ -175,6 +178,7 @@ for (let i = FROM; i < FROM + SEEDS; i++) {
     const electionLines = L.filter(n => n.kind === 'election' && /election:/.test(n.text));
     return {
       seed: ${JSON.stringify(seed)}, model: ${JSON.stringify(model)}, msPerMonth: +ms.toFixed(1),
+      stateLoans: g.stats.loanSeq || 0, loansWithTerms: Object.values(g.stats.loanTerms || {}).reduce((a, b) => a + b, 0), loanDefaults: g.stats.loanDefaults || 0, receiverships: g.stats.receiverships || 0, loansCalled: g.stats.loansCalled || 0, bailoutOffers: g.stats.bailouts || 0,
       embargoes: g.stats.embargoes || 0, embargoJoins: g.stats.embargoJoins || 0, blockades: g.stats.blockades || 0,
       treatiesSigned: (g.stats.treaties || {}).signed || 0, treatiesKept: (g.stats.treaties || {}).kept || 0, treatiesRepudiated: (g.stats.treaties || {}).broken || 0, treatiesDefaulted: (g.stats.treaties || {}).defaulted || 0, treatiesVoided: (g.stats.treaties || {}).voided || 0,
       tradeDeals: g.countries.filter(c => c.alive).reduce((s, c) => s + (c.trade || []).length, 0) / 2,
@@ -210,6 +214,8 @@ for (let i = FROM; i < FROM + SEEDS; i++) {
       stateDebt: +(mean(alive.map(c => Math.max(0, -c.treasury) / Math.max(1e-6, c.gdpNom || c.gdp))) * 100).toFixed(1),
       acf: acfPairs.slice(1).map(P => { if (P.length < 10) return 0; const mx = mean(P.map(x => x[0])), my = mean(P.map(x => x[1])); let a = 0, bx = 0, by = 0; for (const [x, y] of P) { a += (x - mx) * (y - my); bx += (x - mx) ** 2; by += (y - my) ** 2; } return +(a / Math.sqrt(bx * by)).toFixed(2); }),
       sane: g.countries.filter(c => c.alive && ![c.stability, c.approval, c.gdp, c.treasury, c.pop].every(isFinite)).length,
+      aggrWars, aggrDecided: aggrRec.filter(w => !g.wars.includes(w) && w.gainsA !== w.gainsB).length, aggrWon: aggrRec.filter(w => !g.wars.includes(w) && w.gainsA > w.gainsB).length,
+      warAims: Object.assign({}, g.stats.warAims || {}),
       gpChanges, gpCount: +mean(gpN).toFixed(2), gpInd: +(gpIndHits / Math.max(1, gpIndOf) * 100).toFixed(1), inSphere: +mean(sphN.length ? sphN : [0]).toFixed(2), patronRebels: (g.stats && g.stats.patronRebels) || 0, alliances: (g.chronicle || []).filter(r => r.t === 'alliance').length,
       worldWars: (g.worldWars || []).length, worldWarMonths: +mean((g.worldWars || []).map(r => (r.end != null ? r.end : g.month) - r.start)).toFixed(1),
       joinedLate: count(/ enters the /), separatePeace: count(/separate peace/), revengeWars: count(/to avenge its defeat/), demagogues: count(/takes the lead of the .* nationalists/),
@@ -241,20 +247,29 @@ for (let i = FROM; i < FROM + SEEDS; i++) {
           colonySoldiersLost: Math.round(g.stats.colonySoldiersDead || 0), colonyDisputes: (g.chronicle || []).filter(r => r.t === 'claimDispute').length,
           // The people already there (14f step 3): risings, land taken back, states founded, those who fled.
           colonyRisings: g.stats.colonyRisings || 0, colonyRisingsCrushed: g.stats.colonyRisingsCrushed || 0, colonyRisingsSettled: g.stats.colonyRisingsSettled || 0, colonyLost: g.stats.colonyLost || 0,
-          peopleStates: g.stats.peopleStates || 0, colonyFled: Math.round(g.stats.colonyFled || 0), colonyRisingKilled: Math.round(g.stats.colonyRisingKilled || 0), colonyReliefs: g.stats.colonyReliefs || 0 }; })(),
+          peopleStates: g.stats.peopleStates || 0, colonyFled: Math.round(g.stats.colonyFled || 0), colonyRisingKilled: Math.round(g.stats.colonyRisingKilled || 0), colonyReliefs: g.stats.colonyReliefs || 0,
+          // Who pays (14f step 4): what colonies yield and cost, their labour's dead, settlers, companies.
+          ...(() => { const S = g.stats, G = []; for (const c of g.countries) if (c.alive && c.colonies && c.colonies.gar) for (const k in c.colonies.gar) G.push(c.colonies.gar[k]);
+            return { coloniesHeld: G.length, coloniesPaying: G.filter(x => x.led && (x.led.tax || 0) >= (x.led.cost || 0)).length, coloniesChartered: G.filter(x => x.co != null).length, coloniesSettler: G.filter(x => x.kind === 'settle').length,
+              colonyYield: Math.round((S.colonyYield || 0) / 1e6), colonyCost: Math.round((S.colonyCost || 0) / 1e6), colonyRemit: Math.round((S.colonyRemit || 0) / 1e6), colonyTaken: Math.round((S.colonyTaken || 0) / 1e6),
+              colonyLaborBound: Math.round(S.colonyLaborBound || 0), colonyLaborForced: Math.round(S.colonyLaborForced || 0), colonySettlers: Math.round(S.colonySettlers || 0), colonyPushed: Math.round(S.colonyPushed || 0),
+              colonyCharters: S.colonyCharters || 0, colonyChartersRevoked: S.colonyChartersRevoked || 0 }; })() }; })(),
     };
   })()`);
   worlds.push(w);
   process.stdout.write(`  ${w.seed} (${w.model}): ${w.msPerMonth} ms/month\n`);
 }
 
-const NUM = ['embargoes', 'embargoJoins', 'blockades', 'treatiesSigned', 'treatiesKept', 'treatiesRepudiated', 'treatiesDefaulted', 'treatiesVoided', 'tradeDeals', 'regimeChanges', 'regimeBids', 'regimeBidsWon', 'regimeBidsFled', 'regimeBidsCarried', 'removalOps', 'removalDead', 'removalFled', 'removalRefused', 'wars', 'warMonthsMean', 'capitulations', 'negotiatedPeace', 'elections', 'hung', 'lawsAdopted', 'referendums', 'survivors',
+const NUM = ['aggrWars', 'aggrDecided', 'aggrWon', 'embargoes', 'embargoJoins', 'blockades', 'treatiesSigned', 'treatiesKept', 'treatiesRepudiated', 'treatiesDefaulted', 'treatiesVoided', 'tradeDeals', 'regimeChanges', 'regimeBids', 'regimeBidsWon', 'regimeBidsFled', 'regimeBidsCarried', 'removalOps', 'removalDead', 'removalFled', 'removalRefused', 'wars', 'warMonthsMean', 'capitulations', 'negotiatedPeace', 'elections', 'hung', 'lawsAdopted', 'referendums', 'survivors',
   'unclaimedSettled', 'colonyClaims', 'colonyFailed', 'colonyKilled', 'colonyHeldKilled', 'colonySoldiersLost', 'colonyDisputes',
   'colonyRisings', 'colonyRisingsCrushed', 'colonyRisingsSettled', 'colonyLost', 'peopleStates', 'colonyFled', 'colonyRisingKilled', 'colonyReliefs',
+  'coloniesHeld', 'coloniesPaying', 'coloniesChartered', 'coloniesSettler', 'colonyYield', 'colonyCost', 'colonyRemit', 'colonyTaken', 'colonyLaborBound', 'colonyLaborForced', 'colonySettlers', 'colonyPushed', 'colonyCharters', 'colonyChartersRevoked',
   'uprisingsCrushed', 'uprisingsNegotiated', 'civilWars', 'civilReunifications', 'civilSplits', 'secessionWars',
   'coups', 'coupsCrushed', 'crackdownOrders', 'purgeOrders', 'emergencyOrders', 'crackdowns', 'crackdownsWon', 'crackdownsFailed', 'crackdownMonths', 'crackdownArrested', 'crackdownDead', 'crackdownLeaders', 'prisonMartyrs', 'jailedEnd', 'purges', 'purgeArrested', 'purgeStruck', 'purgeFled', 'purgeCoups', 'emergencies', 'emergenciesLapsed', 'emergencyMonths',
   'growthMean', 'growthSd', 'growthTotalSd', 'calmFalling', 'recessionShare', 'depressions', 'priceCV', 'priceRange', 'sol', 'inequality', 'unemployment', 'unemploymentMax', 'minWageOn', 'minWageLifted', 'inflation', 'inflationSd', 'deflationShare', 'hyperinflation', 'rate', 'creditGdp', 'confidence', 'bankingCrises', 'bankBailouts', 'bankNationalized', 'bankLetFail', 'pricesPaid', 'promisesBroken', 'billsForced', 'budgetsPassed', 'budgetsFailed', 'budgetsForced', 'budgetDeals', 'budgetPromises', 'lawPromises', 'lawDeals', 'budgetFalls', 'snapElections', 'snapWon', 'snapLost', 'bankruptcyWaves', 'firmFails', 'firmTooBig', 'firmBailouts', 'firmRescueNat', 'firmLetFail', 'firmBailoutCost', 'firmClosedLv', 'bankCountersShut', 'scandals', 'ownersArrested', 'sovDefaults', 'debtCuts', 'debtPrinting', 'debtCrises', 'stateDebt', 'unifications', 'uni', 'currentMax', 'gini', 'pensionShare', 'welfare', 'pensionLaw', 'uiLaw', 'literacy', 'healthSpend', 'eduSpend', 'healthLaw', 'schoolLaw', 'minorityLeague', 'urbanShare', 'slumShare', 'rentBurden', 'elderly', 'popGrowth', 'minorityStart', 'minorityEnd', 'grievance', 'immigration', 'claimWars', 'claimsHeld', 'gpCrises', 'gpCrisisKin', 'gpCrisisDebt', 'gpConferences', 'gpBackDowns', 'gpYielded', 'gpCrisisWars', 'gpBackDownFalls', 'stability', 'crisisShare', 'gpCount', 'gpChanges', 'gpInd', 'inSphere', 'patronRebels', 'alliances', 'worldWars', 'worldWarMonths', 'joinedLate', 'separatePeace', 'revengeWars', 'demagogues', 'stabInBack', 'mythSeeded', 'demagoguesInPower', 'enablingActs', 'treatiesBroken', 'axisPacts', 'revanchismMean', 'revanchismHigh', 'payCrises', 'goldAttacks', 'parityHeld', 'leftGold', 'fxCrises', 'foreignDefaults', 'squeezedShare', 'squeezedHalf', 'squeezeSpell', 'demandMet', 'tradeShare', 'extDebt', 'figures', 'famous', 'worksPublished', 'msPerMonth'];
 const LABEL = {
+  stateLoans: 'Loans between states / world', loansWithTerms: '... of them with a condition', loanDefaults: 'Loans defaulted on / world', receiverships: 'Customs taken over for a debt / world', loansCalled: 'Loans called in / world', bailoutOffers: 'Bailouts offered by great powers / world',
+  aggrWars: 'Wars of aggression / world', aggrDecided: 'Wars of aggression decided / world', aggrWon: 'Won by the side that started them / world',
   embargoes: 'Embargoes declared / world', embargoJoins: 'Embargoes joined at a partner\'s ask / world', blockades: 'Blockades begun / world', treatiesSigned: 'Peace treaties signed / world', treatiesKept: 'Treaties carried out to the end / world', treatiesRepudiated: 'Peace treaties repudiated / world', treatiesDefaulted: 'Reparations defaulted / world', treatiesVoided: 'Treaties voided by a new war / world', tradeDeals: 'Trade agreements standing at the end / world',
   regimeChanges: 'Regime changes / world', regimeBids: 'Bids to remake the state / world', regimeBidsWon: 'Bids that succeeded / world', regimeBidsFled: 'People who left after a bid / world', regimeBidsCarried: 'Bids started by events, movements, refusals / world', removalOps: 'Deportation, expulsion, massacre operations / world', removalDead: 'Dead in those operations / world', removalFled: 'Fled ahead of them / world', removalRefused: 'Operations the officers refused / world', wars: 'Wars / world', warMonthsMean: 'War length (months)', capitulations: 'Capitulations', negotiatedPeace: 'Negotiated peaces',
   unclaimedSettled: 'Unclaimed land settled, %', colonyClaims: 'Provinces claimed / world', colonyFailed: 'Expeditions driven out / world', colonyKilled: 'People killed taking land / world', colonyHeldKilled: '... of them holding it after / world', colonySoldiersLost: 'Soldiers dead taking and holding it', colonyDisputes: 'Claim disputes / world',
@@ -262,6 +277,10 @@ const LABEL = {
   crackdowns: 'Crackdown operations begun / world', crackdownsWon: '... that broke the movement', crackdownsFailed: '... that fell short', crackdownMonths: 'Months a crackdown lasts', crackdownArrested: 'People arrested in crackdowns / world', crackdownDead: 'Dead in clashes and in prison / world', crackdownLeaders: 'Movement leaders arrested / world', prisonMartyrs: 'Named prisoners who died inside / world', jailedEnd: 'Political prisoners at the end / world',
   purges: 'Purge operations begun / world', purgeArrested: 'Generals arrested in purges / world', purgeStruck: 'Generals who struck first / world', purgeFled: 'Generals who fled a purge / world', purgeCoups: '... of those who struck, took power', emergencies: 'States of emergency enforced / world', emergenciesLapsed: '... that lapsed unenforced', emergencyMonths: 'Months under emergency / world',
   colonyRisings: 'Colony risings / world', colonyRisingsCrushed: '... broken by the garrison', colonyRisingsSettled: '... ended by citizenship or autonomy', colonyLost: 'Colonies taken back by their people / world', peopleStates: 'States founded by colonized peoples / world', colonyFled: 'People who fled colonies / world', colonyRisingKilled: 'Killed in colony risings / world', colonyReliefs: 'Relief columns sent / world',
+  coloniesHeld: 'Colonies held at the end / world', coloniesPaying: '... whose taxes pay their garrison', coloniesChartered: '... run by a chartered company', coloniesSettler: '... open to settlers',
+  colonyYield: 'Goods made in colonies, $M over the run', colonyCost: 'Garrisons\' supplies and pay, $M over the run', colonyRemit: 'Colony profit sent home, $M', colonyTaken: 'Colonized hands\' pay withheld, $M',
+  colonyLaborBound: 'Dead under plantation labour / world', colonyLaborForced: 'Dead under forced labour / world', colonySettlers: 'Settlers / world', colonyPushed: 'Natives pushed off their land / world',
+  colonyCharters: 'Colonies given to companies / world', colonyChartersRevoked: '... taken back / world',
   uprisingsCrushed: 'Uprisings crushed / world', uprisingsNegotiated: 'Uprisings negotiated / world', civilWars: 'Civil wars / world', civilReunifications: 'Civil war reunifications / world', civilSplits: 'Civil war lasting splits / world', secessionWars: 'Wars of secession / world',
   elections: 'Free elections', hung: 'Hung parliaments', lawsAdopted: 'Laws adopted', referendums: 'Referendum news', survivors: 'Nations surviving (of 14)',
   growthMean: 'GDP per person growth, mean %/yr', growthSd: 'GDP per person growth, std dev (pp)', growthTotalSd: 'Total GDP growth std dev, incl. borders', calmFalling: 'Calm years with falling GDP/person (target <0.2)', recessionShare: 'Share of nation-years with falling GDP/person', depressions: 'Depressions (GDP/person >10% below peak)',
@@ -293,6 +312,11 @@ summary.acf = acfAvg;
 console.log(`\n  Growth autocorrelation at 1..5 years: ${acfAvg.join('  ')}   (a cycle: positive at 1, negative at 3-5)`);
 console.log('\n  Crises per world:');
 for (const [k, v] of Object.entries(crises).sort((a, b) => b[1] - a[1])) console.log(`    ${k.padEnd(44)} ${v.toFixed(1)}`);
+// Why AI nations went to war (waraims.js): the aim each war of aggression carried, per world.
+const aims = {};
+for (const w of worlds) for (const k in w.warAims || {}) aims[k] = (aims[k] || 0) + w.warAims[k] / worlds.length;
+summary.warAims = aims;
+if (Object.keys(aims).length) console.log('\n  Wars of aggression by aim, per world: ' + Object.entries(aims).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v.toFixed(2)}`).join(' · '));
 const recs = {};
 for (const w of worlds) for (const k in w.records || {}) recs[k] = (recs[k] || 0) + w.records[k] / worlds.length;
 if (Object.keys(recs).length) console.log('\n  History records per world: ' + Object.entries(recs).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v.toFixed(1)}`).join(' · '));

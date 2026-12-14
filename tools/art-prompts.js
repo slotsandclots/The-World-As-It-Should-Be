@@ -98,6 +98,8 @@ const EVENT_SUBJECTS = {
   exportWindfall: 'ships being loaded with goods for export, merchants counting gold on the quay',
   foreignInvestors: 'foreign financiers in top hats stepping off a steamer, a minister greeting them',
   loanPlea: 'a foreign envoy pleading before the treasury minister, ledgers on the desk',
+  loanTerms: 'a foreign banker sliding a bound contract across the treasury desk, the minister reading the conditions',
+  loanDefault: 'foreign agents with ledgers taking over a customs house on the quay, a gunboat in the harbour',
   armsPlea: 'a foreign envoy shown rifles and field guns in an arsenal',
   mediation: 'two hostile envoys seated across a table, our minister standing between them',
   borderClaim: 'a foreign surveyor planting a flag on a hill above our border village',

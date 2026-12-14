@@ -142,11 +142,12 @@ function tickBlockades(game) {
 
 // ------------------------------------------------------------------ the pair table the market reads
 // X = { all: Map(buyer → Map(seller → 0)) for every good (war), good: { g: Map(buyer → Map(seller → 0)) },
-//       block: Map(id → { leak, land: Set }), deal: Set('buyer:seller'), cut: Map('buyer:seller' → the share of the
-//       buyer's tariff waived, where it is not a trade agreement's DEAL_CUT), why (for the interface) }; null when
-//       nothing applies.
+//       block: Map(id → { leak, land: Set }), deal: Map('buyer:seller' → the share of the buyer's tariff waived),
+//       why (for the interface) }; null when nothing applies. A trade agreement waives half each way (DEAL_CUT); a loan's
+//       open door waives the borrower's whole tariff on its lender's goods (loanterms.js), and so do a peace treaty's
+//       open ports on the victor's goods (treaties.js).
 function tradeAccess(game) {
-  const all = new Map(), good = {}, block = new Map(), deal = new Set(), waive = new Map();
+  const all = new Map(), good = {}, block = new Map(), deal = new Map();
   const cut = (M, b, s) => { let m = M.get(b); if (!m) M.set(b, m = new Map()); m.set(s, 0); };
   const alive = id => game.countries[id] && game.countries[id].alive;
   for (const w of game.wars || []) {
@@ -169,17 +170,17 @@ function tradeAccess(game) {
   }
   for (const c of game.countries) {
     if (!c.alive || !c.trade) continue;
-    for (const o of c.trade) if (alive(o)) deal.add(c.id + ':' + o);
+    for (const o of c.trade) if (alive(o)) deal.set(c.id + ':' + o, EMBARGO.DEAL_CUT);
   }
+  if (typeof openDoorPairs === 'function') for (const k of openDoorPairs(game)) deal.set(k, 1);
   // Open ports under a peace treaty (treaties.js): the loser waives its whole tariff on the victor's goods.
   if (typeof treatyTariffCuts === 'function') for (const [b, s, k] of treatyTariffCuts(game)) {
     if (!alive(b) || !alive(s)) continue;
     const key = b + ':' + s;
-    deal.add(key);
-    waive.set(key, Math.max(k, waive.has(key) ? waive.get(key) : 0));
+    deal.set(key, Math.max(k, deal.get(key) || 0));
   }
   if (!all.size && !Object.keys(good).length && !block.size && !deal.size) return null;
-  return { all, good, block, deal, cut: waive };
+  return { all, good, block, deal };
 }
 // Can seller s sell good g to buyer b? 0 or 1 (wars and embargoes).
 function accessOf(X, s, b, g) {
@@ -189,13 +190,10 @@ function accessOf(X, s, b, g) {
   if (m2 && m2.has(s)) return 0;
   return 1;
 }
-// The share of buyer b's tariff waived on seller s's goods: a trade agreement's DEAL_CUT, a treaty's open ports (all
-// of it), or 0.
+// The share of buyer b's tariff waived on seller s's goods: a trade agreement's DEAL_CUT, a loan's open door or a
+// treaty's open ports (all of it), or 0.
 function dealCutOf(X, b, s) {
-  const key = b + ':' + s;
-  if (!X.deal.has(key)) return 0;
-  const k = X.cut && X.cut.get(key);
-  return k != null ? Math.max(k, EMBARGO.DEAL_CUT) : EMBARGO.DEAL_CUT;
+  return X && X.deal ? X.deal.get(b + ':' + s) || 0 : 0;
 }
 // Does anything restrict or favour good g in this pool?
 function accessTouches(X, g, ids) {

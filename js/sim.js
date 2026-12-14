@@ -898,10 +898,11 @@ function declareWar(game, aId, bId, opts) {
   war.startProv[aId] = A.provinceCount; war.startProv[bId] = B.provinceCount;
   war.armyStart = { [aId]: A.army, [bId]: B.army }; war.dead = {};
   if (opts.coalition) war.coalition = true;
+  if (opts.aim) war.aim = opts.aim; // what the war is for (waraims.js), followed at the peace
   game.wars.push(war);
   game.mapDirty = true;
   game.stats.wars++;
-  chronicle(game, 'war', [aId, bId], clamp((A.army + B.army) / Math.max(1, A.pop + B.pop) * 20, 0.1, 1), { war: war.id, coalition: !!opts.coalition });
+  chronicle(game, 'war', [aId, bId], clamp((A.army + B.army) / Math.max(1, A.pop + B.pop) * 20, 0.1, 1), Object.assign({ war: war.id, coalition: !!opts.coalition }, war.aim ? { aim: war.aim.kind } : {}));
   // Wars of aggression make a nation infamous, unless the target was itself a menace.
   if (!opts.coalition && (B.infamy || 0) < INFAMY.coalitionAt) addInfamy(game, aId, INFAMY.war);
   setRel(game, aId, bId, -100);
@@ -912,7 +913,9 @@ function declareWar(game, aId, bId, opts) {
   if (A.gov === 'fascist') adjust(A, { approval: 4 });
   adjust(B, { approval: 5, stability: 3 });
   logNews(game, `WAR! ${formalName(A)} declares war on ${formalName(B)}.`, 'war', [aId, bId]);
-  if (bId === game.player) notify(game, 'War Declared on Us!', `${formalName(A)} under ${leaderLine(A)} has declared war on us. Raise military spending and look to our allies.`);
+  const aimLine = war.aim && typeof warAimNews === 'function' ? warAimNews(game, war) : null;
+  if (aimLine) { logNews(game, aimLine, 'war', [aId, bId]); (game.stats.warAims = game.stats.warAims || {})[war.aim.kind] = (game.stats.warAims[war.aim.kind] || 0) + 1; }
+  if (bId === game.player) notify(game, 'War Declared on Us!', `${formalName(A)} under ${leaderLine(A)} has declared war on us.${aimLine ? ' ' + aimLine : ''} Raise military spending and look to our allies.`);
 
   for (const allyId of B.allies.slice()) {
     const ally = game.countries[allyId];
@@ -1054,6 +1057,8 @@ function eliminateCountry(game, id, by) {
   c.alive = false;
   for (const p of game.world.provinces) if (p.occ === id) p.occ = undefined; // its armies are gone
   if (typeof absorbTradeAccounts === 'function') absorbTradeAccounts(by != null ? game.countries[by] : null, c);
+  // Its merchant ships in port are taken by the conqueror (fleets.js).
+  if (typeof fleetAbsorb === 'function') fleetAbsorb(by != null ? game.countries[by] : null, c);
   c.overlord = null; c.subjectType = null; c.integration = null;
   for (const s of game.countries) if (s.overlord === id) { s.overlord = null; s.subjectType = null; s.integration = null; }
   for (const w of game.wars) { w.a = w.a.filter(x => x !== id); w.b = w.b.filter(x => x !== id); }
@@ -1190,7 +1195,7 @@ function tickWars(game) {
           makeSubject(game, W, Lo, 'puppet', 'conquest');
           if (game.countries[Lo].overlord === W) { absorbSubject(game, Lo, false); logNews(game, `${game.countries[W].name} unifies its people by force: ${game.countries[Lo].name} is annexed.`, 'war', [W, Lo]); }
         } else if (!war.independence && Math.abs(sa) > 55 && weak && rng.chance(0.5)) applyPeaceTerms(game, W, Lo, { subjugate: true });
-        else if (!war.independence && Math.abs(sa) > 30) applyPeaceTerms(game, W, Lo, { provinces: 1, reparations: Math.abs(sa) > 55 });
+        else if (!war.independence && Math.abs(sa) > 30) applyPeaceTerms(game, W, Lo, typeof aimTerms === 'function' ? aimTerms(game, war, W, Lo, { provinces: 1, reparations: Math.abs(sa) > 55 }, sa) : { provinces: 1, reparations: Math.abs(sa) > 55 });
         endWar(game, war, 'peace');
       }
     } else {
@@ -1200,7 +1205,9 @@ function tickWars(game) {
       if (game.month - war.offered > 12 && ((enemyEx > 50 && rng.chance(perStepChance(0.08))) || (theirScore > 35 && rng.chance(perStepChance(0.06))))) {
         war.offered = game.month;
         // A winning enemy dictates terms; a beaten or exhausted one asks for white peace.
-        const terms = theirScore > 25 ? { provinces: theirScore > 55 ? 2 : 1, reparations: theirScore > 45 } : {};
+        let terms = theirScore > 25 ? { provinces: theirScore > 55 ? 2 : 1, reparations: theirScore > 45 } : {};
+        // They ask for what they went to war for (waraims.js).
+        if (theirScore > 25 && typeof aimTerms === 'function') terms = aimTerms(game, war, enemyLeader, game.player, terms, theirScore);
         // ... with the clauses its own needs call for, written into the offer we weigh (treaties.js).
         if (theirScore > 25 && typeof draftTreaty === 'function') Object.assign(terms, draftTreaty(game, war, enemyLeader, game.player, terms, theirScore));
         game.pending.push({ type: 'peaceOffer', warId: war.id, from: enemyLeader, terms });
@@ -1238,7 +1245,8 @@ function applyPeaceTerms(game, winnerId, loserId, terms) {
   let taken = 0;
   const ceded = [];
   for (let i = 0; i < (terms.provinces || 0) && L.alive; i++) {
-    const t = pickFrontProvince(game, [winnerId], [loserId]);
+    // The province the war was fought for first, where the winner holds or borders it (waraims.js).
+    const t = (terms.prefer && typeof aimProvince === 'function' && aimProvince(game, winnerId, loserId, terms.prefer)) || pickFrontProvince(game, [winnerId], [loserId]);
     if (!t) break;
     transferProvince(game, t[0], winnerId);
     addInfamy(game, winnerId, INFAMY.peaceProvince);
@@ -1327,7 +1335,10 @@ function tickReparations(game) {
   if (!game.reparations) return;
   game.reparations = game.reparations.filter(r => {
     const A = game.countries[r.from], B = game.countries[r.to];
-    if (!A.alive || !B.alive || r.months <= 0) return false;
+    if (!A.alive || !B.alive) return false;
+    // State loans (approaches.js) are paid, fall into arrears and are defaulted on by their own rules (loanterms.js).
+    if (r.loan && typeof payLoan === 'function') { const keep = payLoan(game, r, A, B); if (keep != null) return keep; }
+    if (r.months <= 0) return false;
     // r.amount is a month's payment.
     const due = perStep(r.amount);
     // Paid with next month's budget, so each side's lenders see it (fiscal.js, payments.js).
@@ -1439,7 +1450,6 @@ function tickDiplomacy(game) {
   for (const c of alive) {
     if (c.id === game.player || !c.alive || c.overlord != null || isAtWar(game, c.id) || c.stability < 35 || c.monthsInRegime < 6) continue;
     if (warAct && actionWait(game, c, warAct, null, { scope: 'diplo' }) > 0) continue;
-    const g = GOVS[c.gov];
     for (const n of getNeighbors(game, c.id)) {
       const rel = relation(game, c.id, n);
       const claims = claimsOn(game, c, n);
@@ -1450,13 +1460,11 @@ function tickDiplomacy(game) {
       const theirs = strength(target) + target.allies.reduce((s, x) => s + (game.countries[x].alive ? strength(game.countries[x]) * 0.5 : 0), 0);
       const ratio = (strength(c) + ap.partners) / (theirs + 0.001);
       if (ratio < ap.need) continue;
-      // Nationalists want their people home: claims make war far more likely.
-      const p = g.aggression * leaderAggression(c) * 0.012 * Math.min(2, Math.max(0.15, ratio - 1)) * Math.max(0.3, -rel / 50) * (1 + Math.min(3, claims) * 0.8) * (claims && c.laws && c.laws.citizenship === 'persecution' ? 1.5 : 1) * ap.mult;
-      if (rng.chance(p)) {
+      // Why they would go to war: named reasons from what they need and who pushes at home (waraims.js).
+      const will = warWill(game, c, target, ratio, ap);
+      if (rng.chance(will.p)) {
         if (warAct) recordActionWait(game, c, warAct, null, { scope: 'diplo' });
-        declareWar(game, c.id, n);
-        if (ap.revenge > 0.1) logNews(game, `${c.name} goes to war to avenge its defeat by ${game.countries[n].name}.`, 'war', [c.id, n]);
-        else if (claims) logNews(game, `${c.name} vows to bring its people in ${game.countries[n].name} home.`, 'war', [c.id, n]);
+        declareWar(game, c.id, n, { aim: will.aim });
         break;
       }
     }
@@ -1880,6 +1888,8 @@ const SYSTEMS = [
   { id: 'federal', every: RHYTHM.MONTH, run: game => tickFederal(game) },
   { id: 'civilwars', every: RHYTHM.MONTH, run(game) { if (typeof tickCivilWars === 'function') tickCivilWars(game); } },
   { id: 'reparations', every: RHYTHM.MONTH, run: game => tickReparations(game) },
+  // Loans' conditions: goods shipped for tied loans, budget ceilings, repudiations, bailouts offered (loanterms.js).
+  { id: 'loanterms', every: RHYTHM.MONTH, run(game) { if (typeof tickLoanTerms === 'function') tickLoanTerms(game); } },
   // Peace treaties: deliveries in kind, defaults, clauses that run out, treaties kept or torn up (treaties.js).
   { id: 'treaties', every: RHYTHM.MONTH, run(game) { if (typeof tickTreaties === 'function') tickTreaties(game); } },
   { id: 'diplomacy', every: RHYTHM.MONTH, run: game => tickDiplomacy(game) },
@@ -1891,6 +1901,10 @@ const SYSTEMS = [
   { id: 'matches', every: RHYTHM.MONTH, run(game) { if (typeof tickMatches === 'function') tickMatches(game); } },
   // Blockades by the side stronger at sea, the AI's embargoes declared and lifted (embargo.js); the markets read them.
   { id: 'embargoes', every: RHYTHM.MONTH, run(game) { if (typeof tickEmbargoes === 'function') tickEmbargoes(game); } },
+  // Know-how from abroad, along the machines bought, the skilled workers arriving and the students sent (techspread.js).
+  { id: 'techspread', every: RHYTHM.MONTH, run(game) { if (typeof tickTechSpread === 'function') tickTechSpread(game); } },
+  // Merchant fleets (fleets.js): ships worn out, seized by blockaders, built in the yards and paid for; owners paid out.
+  { id: 'fleets', every: RHYTHM.MONTH, run(game) { if (typeof tickFleets === 'function') tickFleets(game); } },
   { id: 'politics', every: RHYTHM.MONTH, run(game) { for (const c of game.countries) if (c.alive) tickPolitics(game, c); } },
   { id: 'player', every: RHYTHM.MONTH, run(game) { if (game.player >= 0 && game.countries[game.player].alive) playerMonthly(game); } },
   // The end date: the final chapter of the history book, once (the game plays on).
@@ -2666,9 +2680,9 @@ function serializeGame(game, opts) {
     flags: game.flags || {}, scheduled: game.scheduled || [], campaign: game.campaign || null, reparations: game.reparations || [],
     blocs: game.blocs || [], nextBlocId: game.nextBlocId || 1, priceHist: game.priceHist || {},
     embargoes: game.embargoes || undefined, blockades: game.blockades || undefined,
-    treaties: game.treaties && game.treaties.length ? game.treaties : undefined, nextTreatyId: game.nextTreatyId || undefined,
     ideas: game.ideas || undefined, endYear: game.endYear || undefined, endReached: game.endReached == null ? undefined : game.endReached,
-    chronicle: game.chronicle || [], hall: game.hall || [], worldWars: game.worldWars || [], worldWarCount: game.worldWarCount || 0, fxRatio0: game.fxRatio0 == null ? null : game.fxRatio0, worldMoneyAdded: game.worldMoneyAdded || 0, pastWars: game.pastWars || [], linesSeeded: game.linesSeeded || undefined, freightKm: game.freightKm || undefined, spheres: game.spheres || undefined,
+    treaties: game.treaties && game.treaties.length ? game.treaties : undefined, nextTreatyId: game.nextTreatyId || undefined,
+    chronicle: game.chronicle || [], hall: game.hall || [], worldWars: game.worldWars || [], worldWarCount: game.worldWarCount || 0, fxRatio0: game.fxRatio0 == null ? null : game.fxRatio0, worldMoneyAdded: game.worldMoneyAdded || 0, pastWars: game.pastWars || [], linesSeeded: game.linesSeeded || undefined, freightKm: game.freightKm || undefined, fleetsSince: game.fleetsSince == null ? undefined : game.fleetsSince, fleetsOn: game.fleetsOn == null ? undefined : game.fleetsOn, spheres: game.spheres || undefined,
     changes: typeof changesForSave === 'function' ? changesForSave(game) : null,
     kin: typeof kinForSave === 'function' ? kinForSave(game) : null,
     households: typeof householdsForSave === 'function' ? householdsForSave(game) : null,
@@ -2866,19 +2880,19 @@ function deserializeGame(str) {
     playerMonths: d.playerMonths, worldMarket: d.worldMarket, cultures: d.cultures || null, faiths: d.faiths || null, families: d.families || null, nextCharId: d.nextCharId || 1,
     flags: d.flags || {}, scheduled: d.scheduled || [], campaign: d.campaign || null, reparations: d.reparations || [],
     blocs: d.blocs || [], nextBlocId: d.nextBlocId || 1, priceHist: d.priceHist || {},
-    chronicle: d.chronicle || [], hall: d.hall || [], worldWars: d.worldWars || [], worldWarCount: d.worldWarCount || 0, fxRatio0: d.fxRatio0 == null ? null : d.fxRatio0, worldMoneyAdded: d.worldMoneyAdded || 0, pastWars: d.pastWars || [], linesSeeded: d.linesSeeded || undefined, freightKm: d.freightKm || undefined, spheres: d.spheres || undefined, changes: typeof changesFromSave === 'function' ? changesFromSave(d.changes) : null,
+    chronicle: d.chronicle || [], hall: d.hall || [], worldWars: d.worldWars || [], worldWarCount: d.worldWarCount || 0, fxRatio0: d.fxRatio0 == null ? null : d.fxRatio0, worldMoneyAdded: d.worldMoneyAdded || 0, pastWars: d.pastWars || [], linesSeeded: d.linesSeeded || undefined, freightKm: d.freightKm || undefined, fleetsSince: d.fleetsSince == null ? undefined : d.fleetsSince, fleetsOn: d.fleetsOn == null ? undefined : d.fleetsOn, spheres: d.spheres || undefined, changes: typeof changesFromSave === 'function' ? changesFromSave(d.changes) : null,
     kin: typeof kinFromSave === 'function' ? kinFromSave(d.kin) : null,
     households: typeof householdsFromSave === 'function' ? householdsFromSave(d.households) : null,
     biz: d.biz || null,
   };
   if (d.bidRs != null) game.bidRs = d.bidRs;
   if (d.embargoes) game.embargoes = d.embargoes;
-  if (d.treaties) game.treaties = d.treaties;
-  if (d.nextTreatyId) game.nextTreatyId = d.nextTreatyId;
   // The ideas this era holds back (ideas.js), and the end date (a save from before end dates has none).
   if (d.ideas) game.ideas = d.ideas;
   if (d.endYear) game.endYear = d.endYear;
   if (d.endReached != null) game.endReached = d.endReached;
+  if (d.treaties) game.treaties = d.treaties;
+  if (d.nextTreatyId) game.nextTreatyId = d.nextTreatyId;
   if (d.blockades) game.blockades = d.blockades;
   if (d.removalRs != null) game.removalRs = d.removalRs;
   if (d.crackRs != null) game.crackRs = d.crackRs;
