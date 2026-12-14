@@ -1593,7 +1593,7 @@ class Map3D {
   frame(t) {
     if (!this.active || !this.world) { this.last = t; return; }
     this.frameMap(t);
-    // Life on the map's ink (news, migrants, envoys; everything when zoomed out) is drawn in step with this camera.
+    // Life on the map's ink (news, towns, the land; everything when zoomed out) is drawn in step with this camera.
     if (typeof MapLife !== 'undefined' && MapLife.frame3d) MapLife.frame3d(t);
   }
 
