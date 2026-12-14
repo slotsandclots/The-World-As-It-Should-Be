@@ -65,6 +65,7 @@ const RECORD_MEMORY = {
   // Great-power crises (greatcrises.js): land ceded at a conference or under pressure, a power that backed down
   // (a grievance against the winners), a protector that abandoned its client, and the sides powers took.
   ceded: -0.8, backDown: -0.5, abandoned: -0.8, stoodBy: 0.6, stoodAgainst: -0.4,
+  marriage: 1, marriageBroken: -0.6, crownDenied: -0.8,
   // A colony's people risen against the garrison (colonize.js, step 3), naming their state when it lives.
   colonyRising: -0.8,
   // Peace treaties (treaties.js): terms dictated (the victor first), carried out (the loser first), forgiven.
@@ -125,6 +126,9 @@ const DIPLO_MEMORY_KINDS = {
   // Peace treaties (treaties.js): the terms a victor dictated, remembered by the people as long as a war; a treaty
   // carried out to the end, and reparations forgiven, remembered by the governments.
   peaceTerms: [-0.6, 20, false], treatyKept: [0.6, 10, true], forgiven: [1, 10, true],
+  // Royal houses (matches.js): a marriage between them (fading only once it ends, twice as slowly if it had
+  // children), one broken by a war or an annulment, and a crown that passed a claimant by.
+  marriage: [1, 10, false], marriageBroken: [-0.6, 10, false], crownDenied: [-0.8, 15, false],
 };
 const DIPLO_MEMORY_LABELS = {
   war: 'the war', capitulation: 'a capitulation', annexation: 'a conquest', removal: 'the expulsion of their kin', civilWar: 'sides taken in a civil war',
@@ -136,9 +140,10 @@ const DIPLO_MEMORY_LABELS = {
   ceded: 'land taken in a crisis', backDown: 'a humiliation in a crisis', abandoned: 'abandoned in a crisis', stoodBy: 'stood by them in a crisis', stoodAgainst: 'stood against them in a crisis',
   refugeeAid: 'aid for the refugees they shelter', aidRefused: 'the terms of their aid refused', aidBroken: 'a promise for aid broken',
   peaceTerms: 'a peace dictated', treatyKept: 'a treaty carried out', forgiven: 'reparations forgiven',
+  marriage: 'a royal marriage', marriageBroken: 'a royal marriage broken', crownDenied: 'a crown denied to their blood',
 };
 function memoryPrincipal(r) {
-  if (r.t === 'default' || DIPLO_MEMORY_KINDS[r.t] && ['denounced', 'rebelsCaught', 'refusedCall', 'tributePaid', 'aid', 'loan', 'armsSent', 'mediated', 'ceded', 'backDown', 'abandoned', 'stoodBy', 'stoodAgainst', 'refugeeAid', 'aidRefused', 'aidBroken', 'peaceTerms', 'treatyKept', 'forgiven'].includes(r.t)) return r.a[0];
+  if (r.t === 'default' || r.t === 'crownDenied' || DIPLO_MEMORY_KINDS[r.t] && ['denounced', 'rebelsCaught', 'refusedCall', 'tributePaid', 'aid', 'loan', 'armsSent', 'mediated', 'ceded', 'backDown', 'abandoned', 'stoodBy', 'stoodAgainst', 'refugeeAid', 'aidRefused', 'aidBroken', 'peaceTerms', 'treatyKept', 'forgiven'].includes(r.t)) return r.a[0];
   return recordPrincipal(r);
 }
 // Leader changes, as the diplomatic memory reads them: each nation keeps the months its leader changed
@@ -166,11 +171,13 @@ function firstLeaderChangeAfter(A, B, m) {
 function memoryLeft(game, r, A, B) {
   const k = DIPLO_MEMORY_KINDS[r.t];
   let age = game.month - r.m;
+  // A royal marriage is remembered from the day it ends (matches.js): while the couple lives and both houses reign it does not fade.
+  if (r.t === 'marriage' && r.d) age = r.d.end == null ? 0 : game.month - r.d.end;
   if (k[2]) {
     const since = firstLeaderChangeAfter(A, B, r.m);
     if (since != null && since <= game.month) age += (DIPLO_MEMORY.LEADER_FADE - 1) * (game.month - since);
   }
-  return r.x * Math.pow(0.5, age / (k[1] * RHYTHM.YEAR));
+  return r.x * Math.pow(0.5, age / (k[1] * RHYTHM.YEAR * (r.t === 'marriage' && r.d && r.d.kids ? 2 : 1)));
 }
 function memPairKey(a, b) { return a < b ? a * 4096 + b : b * 4096 + a; }
 // Every pair's remembered net (trust less grudges), in one pass over the chronicle; cached for the month.
