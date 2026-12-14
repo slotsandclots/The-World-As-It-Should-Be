@@ -478,7 +478,7 @@ const FIRM_ACTIONS = registerActionTable('firm', {
       // off its loans, so its banks are made whole.
       const price = firmPrice(c, f);
       c.econ.investPool += price + Math.max(0, f.debt || 0);
-      c.treasury += (Math.max(0, f.cash || 0) - Math.max(0, f.debt || 0)) / 1e6;
+      c.treasury += (Math.max(0, f.cash || 0) - Math.max(0, f.debt || 0)) / 1e6 * ((c.econ && c.econ.pl) || 1);
       firmToState(game, c, f);
       firmsRemember(game, c, 'rivalNationalized', -10, f);
       c.factions.business = clamp(c.factions.business - 5, 0, 100);
@@ -636,7 +636,7 @@ function firmSeizures(game, c) {
     if (!f.seizure || game.month < f.seizure.at) continue;
     if (!privateOwnersAllowed(c)) { f.seizure = null; continue; }
     tycoonExiled(game, c, f);
-    if (f.cash > 0) c.treasury += f.cash / 1e6;
+    if (f.cash > 0) c.treasury += f.cash / 1e6 * ((c.econ && c.econ.pl) || 1);
     firmToState(game, c, f);
     c.factions.business = clamp(c.factions.business - 12, 0, 100);
     if (GOVS[c.gov].elections === 'free') adjust(c, { legitimacy: -8 });
@@ -749,7 +749,7 @@ function exposeScandal(game, c, f, paper, by) {
   const Y = firmGdpMoney(c), free = GOVS[c.gov].elections === 'free';
   const kind = f.bailPaid >= (f.bribes || 0) && f.bailPaid >= (f.skimmed || 0) ? 'bailout' : (f.bribes || 0) >= (f.skimmed || 0) ? 'bribes' : 'fraud';
   const fine = Math.round(Math.min(Math.max(0, f.cash || 0), S * SCANDAL.FINE));
-  if (fine > 0) { f.cash -= fine; adjustTreasury(game, c, fine / 1e6); }
+  if (fine > 0) { f.cash -= fine; adjustTreasury(game, c, fine / 1e6 * ((c.econ && c.econ.pl) || 1)); } // firm cash is real money
   f.noCredit = game.month + SCANDAL.NO_CREDIT;
   f.scandal = { m: game.month, kind, amount: S, fine };
   f.bribes = 0; f.bailPaid = 0; f.skimmed = 0;
