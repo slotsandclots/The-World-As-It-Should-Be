@@ -1280,6 +1280,19 @@ function charterCapital(game, c, p, g) {
   const K = COLONY_PAY.CHARTER;
   return yearlyOf(colonyCost(c, g)) * K.CAPITAL_YEARS + constructionCost(c, 'plantation') * K.WORKS;
 }
+// The cash a company keeps for the colonies it runs: the capital each needs, as its shareholders subscribed it.
+// Only what it holds beyond this is paid out to its owners (firms.js, firmMonthMoney): a new company has no
+// profit yet, and would otherwise hand its capital straight back and lose its charter within the year.
+function charterKeep(game, c, f) {
+  const G = f && f.charter && f.charter.length && c.colonies && c.colonies.gar;
+  if (!G) return 0;
+  let k = 0;
+  for (const id of f.charter) {
+    const g = G[id], p = game.world.provinces[id];
+    if (g && g.co === f.id && p) k += charterCapital(game, c, p, g);
+  }
+  return k;
+}
 // Why the nation cannot give this colony to a company now, or null.
 function charterBlocked(game, c, p, g) {
   if (!g) return 'Not a colony.';

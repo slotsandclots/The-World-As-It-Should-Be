@@ -591,7 +591,8 @@ function firmMonthMoney(game, c, F) {
       const repay = Math.min(Math.max(0, f.cash), f.debt * perStep(FIRM_MONEY.REPAY));
       f.cash -= repay; f.debt -= repay; E.investPool += repay;
     }
-    const cap = FIRM_MONEY.CASH_YEARS * Math.max(0, f.profitY || 0);
+    // A chartered company also keeps the capital its colonies need (colonize.js, charterKeep).
+    const cap = Math.max(FIRM_MONEY.CASH_YEARS * Math.max(0, f.profitY || 0), typeof charterKeep === 'function' ? charterKeep(game, c, f) : 0);
     if (f.cash > cap) {
       const out = (f.cash - cap) * smooth(FIRM_MONEY.PAYOUT);
       f.cash -= out; E.investPool += out;

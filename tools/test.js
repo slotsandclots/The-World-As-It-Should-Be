@@ -10469,6 +10469,10 @@ test('colonies that pay (14f step 4): works, labour regimes and their dead, prof
     const tr0 = c.treasury;
     const charter = colonyPolicy(g, p.id, 'charter');
     const f = firmById(g, G.co);
+    // It keeps the capital its shareholders subscribed for the colony: none of it is paid straight back out to them.
+    const cash0 = f ? f.cash : 0, debt0 = f ? f.debt || 0 : 0;
+    if (f) firmMonthMoney(g, c, [f]);
+    const keeps = { ok: !!f && (debt0 > 0 || f.cash >= Math.min(cash0, charterCapital(g, c, p, G)) - 1), cash0: Math.round(cash0), cash: f ? f.cash : null, need: Math.round(charterCapital(g, c, p, G)) };
     const company = !!f && (f.charter || []).includes(p.id) && G.labor === 'bound';
     const lobby = !!f && firmLawPrefs(f).citizenship && firmLawView(c, f, 'citizenship', 'equal') < 0;
     const playerLabor = !colonyPolicy(g, p.id, 'labor', 'wages').ok;
@@ -10480,7 +10484,7 @@ test('colonies that pay (14f step 4): works, labour regimes and their dead, prof
     const revoked = G.co == null && !(f.charter || []).length && (f.ch.mem || []).some(x => x.k === 'charterRevoked');
     const news = g.log.filter(l => l.text.includes(p.name)).map(l => l.text);
     return { owned, start, refusedBound, wageTaken, yield0, remit: (g.stats.colonyRemit || 0) - remit0, bound: bound.ok, refusedForced, taken, deadBound, forced: forced.ok, T: { forced: T.forced, bound: T.bound, cut: T.cut }, deadForced, follows,
-      kind: kind.ok, settled, leavers, yrDead: G.yrDead > 0 && Math.abs((BG.yrDead || 0) - G.yrDead) < 1e-5 * G.yrDead, charter: charter.ok, msg: charter.msg, company, lobby, playerLabor, paid, saved, revoke: revoke.ok, revoked, news, sane: __sane(g) };
+      kind: kind.ok, settled, leavers, yrDead: G.yrDead > 0 && Math.abs((BG.yrDead || 0) - G.yrDead) < 1e-5 * G.yrDead, charter: charter.ok, msg: charter.msg, keeps, company, lobby, playerLabor, paid, saved, revoke: revoke.ok, revoked, news, sane: __sane(g) };
   })()`);
   assert(r.owned, 'the land is claimed and garrisoned');
   assert(r.start.kind === 'extract' && r.start.labor === 'wages', 'the player\'s colony starts held for its yield, with wage labour: ' + JSON.stringify(r.start));
@@ -10495,6 +10499,7 @@ test('colonies that pay (14f step 4): works, labour regimes and their dead, prof
   assert(r.leavers && r.leavers.left >= 1 && Math.abs(r.leavers.own - r.leavers.left) < 1e-6 * r.leavers.left + 1e-6 && Math.abs(r.leavers.others) < 1e-6 * r.leavers.left + 1e-6 && r.leavers.faith,
     'the settlers are the nation\'s own people, taken out of its culture at home, and bring their province\'s faith: ' + JSON.stringify(r.leavers));
   assert(r.charter && r.company && r.playerLabor, 'a chartered company takes the colony and sets its labour: ' + r.msg);
+  assert(r.keeps.ok, 'a chartered company keeps the capital subscribed for its colony, and pays out only what it holds beyond it: ' + JSON.stringify(r.keeps));
   assert(r.lobby, 'the company wants the citizenship law that keeps its hands cheap');
   assert(r.paid > 0, 'the company pays for the garrison');
   assert(r.saved && r.yrDead, 'a save keeps the colony\'s choices, its dead (the year\'s toll too) and its company');
