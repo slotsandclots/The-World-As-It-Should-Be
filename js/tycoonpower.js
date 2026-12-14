@@ -469,8 +469,9 @@ const FIRM_ACTIONS = registerActionTable('firm', {
   },
   nationalize: {
     name: 'Nationalize with compensation', wait: 24,
-    money: (c, f) => firmPrice(c, f) / firmGdpMoney(c),
-    desc: (game, c, f) => `The state buys ${f.name} at its price (${fmtMoney(firmPrice(c, f) / 1e6)}): its works become the state's, its profit the treasury's. Its owner is paid, into the savings of the owning class. Every other owner fears for their own.`,
+    // The price is in the firms' own (real) money; the treasury pays it at the price level.
+    money: (c, f) => firmPrice(c, f) * ((c.econ && c.econ.pl) || 1) / firmGdpMoney(c),
+    desc: (game, c, f) => `The state buys ${f.name} at its price (${fmtMoney(firmPrice(c, f) * ((c.econ && c.econ.pl) || 1) / 1e6)}): its works become the state's, its profit the treasury's. Its owner is paid, into the savings of the owning class. Every other owner fears for their own.`,
     check: (game, c, f) => !privateOwnersAllowed(c) ? 'hidden' : f.seizure ? 'It is being seized.' : null,
     run: (game, c, f) => {
       // The treasury has paid the price (its profit capitalized, less its debts, plus its cash) to the
@@ -482,7 +483,7 @@ const FIRM_ACTIONS = registerActionTable('firm', {
       firmToState(game, c, f);
       firmsRemember(game, c, 'rivalNationalized', -10, f);
       c.factions.business = clamp(c.factions.business - 5, 0, 100);
-      logNews(game, `${c.name} nationalizes ${f.name}, paying ${f.ch.name} ${fmtMoney(price / 1e6)}.`, 'econ', [c.id]);
+      logNews(game, `${c.name} nationalizes ${f.name}, paying ${f.ch.name} ${fmtMoney(price * ((c.econ && c.econ.pl) || 1) / 1e6)}.`, 'econ', [c.id]);
       tpStat(game, 'firmsNationalized');
       return `${f.name} belongs to the state.`;
     },

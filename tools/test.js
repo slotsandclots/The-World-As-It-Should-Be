@@ -1353,6 +1353,36 @@ test('failures land on named firms and real banks; too big to fail; scandals (14
   assert(r.sane, 'the worlds stay sane');
 });
 
+test('nationalizing a firm with compensation pays its price at the price level, and no money is made or lost', () => {
+  const r = run(`(() => {
+    const play = (g, n) => { for (let i = 0; i < n; i++) { tick(g); g.pending.length = 0; } };
+    const g = createGame('nat-price', { size: 'small', countries: 6 }); play(g, 24);
+    const c = g.countries.find(x => x.alive && privateOwnersAllowed(x) && ownersAllowed(x) && firmsOf(x).some(f => f.levels > 0));
+    if (!c) return { none: true };
+    // Late in a game prices have tripled. The firm's books (cash, debt, profit) are real money, like the pool.
+    c.econ.pl = 3; c.gdpNom = c.gdp * c.econ.pl;
+    const pl = c.econ.pl, R = firmGdpMoney(c) / pl;
+    const f = firmsOf(c).filter(x => x.levels > 0).sort((a, b) => b.levels - a.levels)[0];
+    f.cash = Math.round(R * 0.001); f.debt = Math.round(R * 0.002); f.profitY = Math.round(R * 0.002); f.seizure = null;
+    const cash0 = f.cash, debt0 = f.debt, price = firmPrice(c, f), a = FIRM_ACTIONS.nationalize;
+    // A treasury in surplus and no bonds, so no lending moves the pool when the treasury pays.
+    c.treasury = c.gdpNom; reconcileDebtHolders(g, c); delete c.acted;
+    const shown = actionMoneyCost(c, a, f), text = actionText(a.desc, g, c, f);
+    const t0 = c.treasury, pool0 = c.econ.investPool;
+    const res = performAction(g, c, 'firm', 'nationalize', f);
+    const paid = t0 - c.treasury, poolIn = c.econ.investPool - pool0, news = g.log[g.log.length - 1].text;
+    return { ok: res.ok, msg: res.msg, pl, price, cash0, debt0, shown, paid, poolIn, gone: !c.firms.includes(f),
+      want: price * pl / 1e6, wantPaid: (price + debt0 - cash0) * pl / 1e6,
+      textOk: text.includes(fmtMoney(price * pl / 1e6)), newsOk: news.includes(fmtMoney(price * pl / 1e6)), news };
+  })()`);
+  if (r.none) { console.log('    (no nation with a firm in this world)'); return; }
+  assert(r.ok && r.gone, 'the firm is nationalized: ' + JSON.stringify(r));
+  assert(Math.abs(r.shown - r.want) < 1e-9 * Math.max(1, r.want), 'the cost shown is the firm\'s price at today\'s prices: ' + JSON.stringify(r));
+  assert(Math.abs(r.paid - r.wantPaid) < 1e-9 * Math.max(1, r.wantPaid), 'the treasury pays the price and the firm\'s debts, less its cash, at the price level: ' + JSON.stringify(r));
+  assert(Math.abs(r.poolIn - (r.price + r.debt0)) < 1 && Math.abs(r.paid * 1e6 / r.pl + r.cash0 - r.poolIn) < 1, 'the owner and the banks get what the treasury and the firm\'s cash paid, no more and no less: ' + JSON.stringify(r));
+  assert(r.textOk && r.newsOk, 'the price in the action\'s text and the news is the one paid: ' + JSON.stringify(r));
+});
+
 test('every event option resolves without errors', () => {
   const r = run(`(() => { let ran = 0; const errs = [];
     for (const gov of ['democracy', 'communist']) {
