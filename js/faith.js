@@ -239,12 +239,13 @@ function tickSchools(game, c, provs) {
 
   // 4. The church's schools: its children of the faith not in private schools; run from its own school money
   // and, where it runs the nation's schools, the state's grant per child.
-  const tithe = first ? 0 : (ch._acc || 0);
+  // This month's tithes, collected in the month's accounts just before (the first month too).
+  const tithe = ch._acc || 0;
   ch._acc = 0;
   const P = G.education * (S.PRIMARY[law] || 0.5); // the education budget's primary schools
   let cWant = 0, cOpen = 0;
   for (const w of W) { w.cw = Math.max(0, (w.attending - w.vOpen) * w.bel); w.cOpen = Math.min(w.p.sch.c, w.cw); cWant += w.cw; cOpen += w.cOpen; }
-  const own = tithe * C.SCHOOL_SHARE + (first ? ch.cash / C.RESERVE * C.SCHOOL_SHARE : 0);
+  const own = tithe * C.SCHOOL_SHARE;
   const cRunAll = cOpen * run;
   // Where the church runs the nation's schools the state pays for each child it teaches (its running cost).
   const aid = chRuns ? Math.min(P, cRunAll) : 0;

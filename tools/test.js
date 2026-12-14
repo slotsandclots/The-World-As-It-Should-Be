@@ -11885,6 +11885,30 @@ test('the church and the schools: tithes, schoolrooms by who runs them, literacy
   assert(r.saved && r.loadedOk, 'saves keep the schoolrooms and the church, and a loaded game runs on');
 });
 
+test('the church receives every month the tithes its believers pay, the first month of a game too', () => {
+  const { run } = loadGame();
+  const r = run(`(() => {
+    const paid = {};
+    const dues = faithDues;
+    faithDues = function (c, p, t, net, N) { const ch = ensureChurch(c), a = ch._acc || 0; const due = dues(c, p, t, net, N); paid[c.id] = (paid[c.id] || 0) + (ch._acc || 0) - a; return due; };
+    const out = [];
+    try {
+      for (const era of [null, '1900']) {
+        const g = createGame('tithes-1', Object.assign({ size: 'small', countries: 6 }, era ? { era } : {})); setPlayer(g, 0);
+        for (let m = 1; m <= 3; m++) {
+          for (const k in paid) delete paid[k];
+          tick(g); g.pending.length = 0;
+          for (const c of g.countries) if (c.alive && c.church && paid[c.id] > 0) out.push({ era: era || 'default', m, who: c.name, paid: paid[c.id], got: c.church.tithe });
+        }
+      }
+    } finally { faithDues = dues; }
+    return out;
+  })()`);
+  assert(r.some(x => x.m === 1 && x.era === 'default') && r.some(x => x.m === 1 && x.era === '1900'), 'believers pay tithes from the first month, in both starts');
+  const off = r.filter(x => Math.abs(x.paid - x.got) > 1e-9 * Math.max(1, x.paid));
+  assert(!off.length, 'what the believers pay is what the church receives: ' + off.slice(0, 3).map(x => `${x.era} month ${x.m} ${x.who}: paid ${x.paid.toFixed(1)}, received ${x.got.toFixed(1)}`).join('; '));
+});
+
 // Families to follow (households.js; "People with lives of their own", step 7).
 test('families to follow: named households read from the pops, on their own stream, changing nothing', () => {
   const r = run(`(() => {
