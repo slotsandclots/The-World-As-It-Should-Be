@@ -315,9 +315,9 @@ function startCounterBid(game, c, g, opts) {
   if (c.counterBid || !(c.generals || []).includes(g)) return { ok: false, msg: 'Not available.' };
   const B = c.counterBid = { general: g.id, name: g.name, start: game.month, progress: 0, need: COUNTER_BID.MONTHS, why: opts.why || 'purge', allies: opts.allies || 0, soldiers: (c.army || 0) * COUNTER_BID.UNITS };
   bidStat(game, 'counter');
-  const O = counterBidOdds(game, c, B);
-  logNews(game, `${c.name}: General ${g.name}, warned that he is to be arrested, calls out the units that follow him and marches on the capital.`, isPlayer(game, c) ? 'crisis' : 'gov', [c.id]);
-  if (isPlayer(game, c)) notify(game, 'A General Strikes First', `General ${g.name} got word that the security police were coming for him. He has called out the units that follow him (${fmtPopPlain(B.soldiers)} soldiers, lost to our army meanwhile) and is marching on the capital. Within a month it is decided: his chance of taking power is ${Math.round(O.chance * 100)}%.`, { charId: g.id });
+  const O = counterBidOdds(game, c, B), pr = charPron(g);
+  logNews(game, `${c.name}: General ${g.name}, warned that ${pr.he} ${pr.is} to be arrested, calls out the units that follow ${pr.him} and marches on the capital.`, isPlayer(game, c) ? 'crisis' : 'gov', [c.id]);
+  if (isPlayer(game, c)) notify(game, 'A General Strikes First', `General ${g.name} got word that the security police were coming for ${pr.him}. ${pr.He} ${pr.has} called out the units that follow ${pr.him} (${fmtPopPlain(B.soldiers)} soldiers, lost to our army meanwhile) and ${pr.is} marching on the capital. Within a month it is decided: ${pr.his} chance of taking power is ${Math.round(O.chance * 100)}%.`, { charId: g.id });
   return { ok: true, bid: B };
 }
 
@@ -342,14 +342,17 @@ function tickCounterBid(game, c) {
   if (c.purge) c.purge.cut = (c.purge.cut || 0) + K.UNITS;
   if (typeof jailCharacter === 'function') jailCharacter(game, c, g, 'officers', c.capital);
   adjust(c, { stability: -3 });
-  logNews(game, `A coup attempt by General ${g.name} in ${c.name} is crushed; his units are broken up and he is taken to prison.`, 'gov', [c.id]);
-  if (isPlayer(game, c)) notify(game, 'The General Is Crushed', `General ${g.name}'s march on the capital fails (his chance was ${Math.round(O.chance * 100)}%). The units that followed him are broken up, and he is in prison.`);
+  const pr = charPron(g);
+  logNews(game, `A coup attempt by General ${g.name} in ${c.name} is crushed; ${pr.his} units are broken up and ${pr.he} ${pr.is} taken to prison.`, 'gov', [c.id]);
+  if (isPlayer(game, c)) notify(game, 'The General Is Crushed', `General ${g.name}'s march on the capital fails (${pr.his} chance was ${Math.round(O.chance * 100)}%). The units that followed ${pr.him} are broken up, and ${pr.he} ${pr.is} in prison.`);
   return false;
 }
 
 function counterBidLine(game, c) {
   const B = c.counterBid;
-  return B ? `General ${B.name} marches on the capital: his chance of taking power is ${Math.round(counterBidOdds(game, c, B).chance * 100)}%` : '';
+  if (!B) return '';
+  const pr = charPron((c.generals || []).find(x => x.id === B.general));
+  return `General ${B.name} marches on the capital: ${pr.his} chance of taking power is ${Math.round(counterBidOdds(game, c, B).chance * 100)}%`;
 }
 
 function tickRegimeBid(game, c) {

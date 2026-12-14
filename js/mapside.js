@@ -125,7 +125,8 @@ function mapTroubles(game, c) {
   // A general who struck first, marching on the capital.
   if (c.counterBid && typeof counterBidLine === 'function') {
     const cap = provs.find(p => p.id === c.capital) || provs[0];
-    add(cap, 'purge', 'bad', esc(counterBidLine(game, c)), `He got word that the security police were coming for him, and called out ${fmtPopPlain(c.counterBid.soldiers)} soldiers who follow him. It is decided within a month.`, []);
+    const g = (c.generals || []).find(x => x.id === c.counterBid.general), pr = charPron(g);
+    add(cap, 'purge', 'bad', esc(counterBidLine(game, c)), `${pr.He} got word that the security police were coming for ${pr.him}, and called out ${fmtPopPlain(c.counterBid.soldiers)} soldiers who follow ${pr.him}. It is decided within a month.`, []);
   }
 
   // Control slipping (control.js): a province held well below its level of the last year, with what has grown.
@@ -532,11 +533,13 @@ const MapSide = {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     // The Control map's marks, under the trouble markers: a small disc at the province's centre with the glyph
     // of what holds it back most, ringed in red where control is slipping. Other nations' show once the map is
-    // close enough for their provinces to hold one. A click there is a click on the province.
-    const px = v3 ? null : Math.min(fx, fy);
+    // close enough for their provinces to hold one (a province's side, the root of its count of map cells, about
+    // 34 pixels), on the flat map and the 3D map alike (in 3D the scale is read at the province, since it changes
+    // across a tilted view). A click there is a click on the province.
+    const flatPx = Math.min(fx, fy), pxAt = v3 ? p => v3.scaleAt(p.lx + 0.5, p.ly + 0.5) || 0 : () => flatPx;
     for (const m of marks) {
       const p = g.world.provinces[m.prov];
-      if (!p || (!m.own && px != null && px * Math.sqrt(p.tiles ? p.tiles.length : 400) < 34)) continue;
+      if (!p || (!m.own && pxAt(p) * Math.sqrt(p.tiles > 0 ? p.tiles : 400) < 34)) continue;
       const q = P(p.lx + 0.5, p.ly + 0.5);
       if (!q || q[0] < -20 || q[1] < -20 || q[0] > wr.width + 20 || q[1] > wr.height + 20) continue;
       const r2 = m.own ? 8.5 : 7, x = q[0], y = q[1] + (m.own ? 0 : 0), slip = m.fall >= CONTROL.SLIP;

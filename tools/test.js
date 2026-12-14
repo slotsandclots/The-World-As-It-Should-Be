@@ -5584,6 +5584,32 @@ test('a purge moves against the doubtful generals a month at a time, and one who
   assert(r.freeNo, 'no purge in a free society');
 });
 
+test('a general who strikes first is told with the general\'s own pronoun: she, he, or they when the record does not say', () => {
+  const fs = require('fs'), path = require('path'), vm = require('vm');
+  const { ctx, run: runLocal } = loadGame();
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'mapside.js'), 'utf8'), ctx, { filename: 'js/mapside.js' });
+  const r = runLocal(`(() => {
+    const g = createGame('pron-gen', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0]; c.gov = 'absMonarchy';
+    while (c.generals.length < 3) c.generals.push(makeGeneral(g, c));
+    const texts = female => {
+      const gen = c.generals[0]; gen.female = female; c.counterBid = null; g.pending.length = 0; g.log.length = 0;
+      startCounterBid(g, c, gen, { why: 'arrest', allies: 0 });
+      const out = [counterBidLine(g, c), ...g.pending.map(n => n.text), ...g.log.map(x => x.text),
+        ...mapTroubles(g, c).filter(t => t.kind === 'purge').map(t => t.text), arrestGeneralNow(g, c, gen).msg || '',
+        CHAR_ACTIONS.arrest.check(g, c, gen) || ''];
+      c.counterBid = null; g.pending.length = 0;
+      return out.join(' | ');
+    };
+    return { she: texts(true), he: texts(false), they: texts(undefined) };
+  })()`);
+  const he = /\b(he|him|his)\b/i, she = /\b(she|her)\b/i, they = /\b(they|them|their)\b/i;
+  assert(she.test(r.she) && !he.test(r.she), "a woman general's march reads she and her, never he: " + r.she);
+  assert(he.test(r.he) && !she.test(r.he), "a man general's march reads he and his: " + r.he);
+  assert(they.test(r.they) && !he.test(r.they) && !she.test(r.they) && !/\bthey is\b|\bthey has\b/i.test(r.they), 'a general whose record does not say reads they, with verbs that agree: ' + r.they);
+});
+
 test('a state of emergency has to be enforced by paid police and soldiers, who are missing from the army, or it lapses', () => {
   const r = run(`(() => {
     const g = createGame('emerg-op', { size: 'small', countries: 8 }); setPlayer(g, 0);
@@ -6796,6 +6822,37 @@ test('control of the provinces (13g step 3): unrest, stability and separatism re
   assert(r.fall1 >= r.K.SLIP && r.grown[0] === 'unrest' && /unrest has risen/.test(r.grownText[0]), 'control that falls stands below its level of the last year and names what has grown: ' + JSON.stringify([r.fall1, r.grown, r.grownText]));
   assert(!r.mult.length, 'no designation carries a separatism multiplier or a soldier rate: ' + r.mult.join(', '));
   assert(!r.bad.length, 'sane: ' + r.bad.join(', '));
+});
+
+test('the Control map hides other nations\' marks when zoomed out on the 3D map, by the same rule as the flat map', () => {
+  const fs = require('fs'), path = require('path'), vm = require('vm');
+  const { ctx, run: runLocal } = loadGame();
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'mapside.js'), 'utf8'), ctx, { filename: 'js/mapside.js' });
+  const r = runLocal(`(() => {
+    const g = createGame('ctl3d', { countries: 10 }); setPlayer(g, 0); tick(g); g.pending.length = 0;
+    // A mark on every held province, ours and the others' (what a province's mark shows does not matter here).
+    const marks = g.world.provinces.filter(p => p.owner >= 0).map(p => ({ prov: p.id, cause: 'distance', fall: 0, own: p.owner === g.player }));
+    const W = g.world.W, H = g.world.H;
+    // A canvas that only counts the marks drawn (each is drawn once, translated to its place).
+    let drawn = 0;
+    const cx = new Proxy({}, { get: (t, k) => (k === 'translate' ? () => { drawn++; } : k in t ? t[k] : () => {}), set: (t, k, v) => { t[k] = v; return true; } });
+    globalThis.window = { devicePixelRatio: 1 }; globalThis.document = { getElementById: () => null };
+    globalThis.App = { game: g };
+    // The same view at the same scale (pixels to a map cell), flat or in 3D: every province on screen.
+    const draw = (px, in3d) => {
+      const wrap = { left: 0, top: 0, width: W * px + 100, height: H * px + 100 };
+      const view3d = { active: true, project: (x, y) => [x * px, y * px], scaleAt: () => px };
+      globalThis.UI = { mapMode: 'reach', choosing: false, labels: { ctx: cx, wrap: { getBoundingClientRect: () => wrap },
+        r: { world: { W, H }, view3d: in3d ? view3d : null, canvas: { getBoundingClientRect: () => ({ left: 0, top: 0, width: W * px, height: H * px }) } } } };
+      Object.assign(MapSide, { causeMarks: marks, markers: [], pop: null, hits: [] });
+      drawn = 0; MapSide.draw(); return drawn;
+    };
+    return { own: marks.filter(m => m.own).length, others: marks.filter(m => !m.own).length,
+      far2d: draw(0.5, false), far3d: draw(0.5, true), near2d: draw(40, false), near3d: draw(40, true) };
+  })()`);
+  assert(r.own > 0 && r.others > 0, 'marks on our provinces and on others: ' + JSON.stringify(r));
+  assert(r.far2d === r.own && r.near2d === r.own + r.others, "the flat map hides other nations' marks when zoomed out and shows them close up: " + JSON.stringify(r));
+  assert(r.far3d === r.far2d && r.near3d === r.near2d, 'the 3D map shows the same marks as the flat map at the same scale: ' + JSON.stringify(r));
 });
 
 test('the reach of the state: remote provinces off the lines collect less tax, railways bring them back', () => {
@@ -8933,6 +8990,28 @@ test('save/load preserves RNG stream and drops no non-transient simulation keys 
   assert(r.vOk && !r.vCorrupt && !r.vBadVer, 'save validator must accept valid save and reject corrupt/bad-version saves: ' + JSON.stringify(r));
   assert(r.uniqDropped.length === 0, 'save/load dropped non-transient keys: ' + r.uniqDropped.join(', '));
   assert(r.rngSame && r.flagOk && r.weekSame, 'save/load must preserve RNG stream, flags, and mid-month week: ' + JSON.stringify(r));
+});
+
+test('the save list dates a save as the game does, through the calendar helpers, in either era', () => {
+  const fs = require('fs'), path = require('path'), vm = require('vm');
+  const src = fs.readFileSync(path.join(__dirname, '..', 'js', 'saves.js'), 'utf8');
+  const raw = src.split('\n').map((l, i) => [i + 1, l.replace(/\/\/.*$/, '')]).filter(([, l]) => /[/*%]\s*12\b/.test(l)).map(([n, l]) => n + ': ' + l.trim());
+  assert(!raw.length, 'saves.js counts months with a raw 12 instead of the time.js helpers (CLAUDE.md):\n' + raw.join('\n'));
+  const { ctx, run: runLocal } = loadGame();
+  vm.runInContext(src, ctx, { filename: 'js/saves.js' });
+  const r = runLocal(`(() => {
+    const out = [];
+    for (const era of ['1950', '1900']) {
+      const g = createGame('savedate-' + era, { era, size: 'small', countries: 6 }); setPlayer(g, 0);
+      for (let m = 0; m < 17; m++) { tick(g); g.pending.length = 0; }
+      const v = Saves.validateSaveText(serializeGame(g));
+      out.push({ era, ok: v.ok, shown: v.ok && v.meta.date, game: gameDate(g) });
+    }
+    return { out, cal: [0, 11, 12, 25, 599].map(m => gameDate({ startYear: 1900 }, m)) };
+  })()`);
+  for (const x of r.out) assert(x.ok && x.shown === x.game, 'a save is listed under the date the game shows: ' + JSON.stringify(x));
+  assert(r.out[0].game === 'Jun 1951' && r.out[1].game === 'Jun 1901', 'seventeen months on from January: ' + JSON.stringify(r.out));
+  assert(JSON.stringify(r.cal) === JSON.stringify(['Jan 1900', 'Dec 1900', 'Jan 1901', 'Feb 1902', 'Dec 1949']), 'the calendar: ' + JSON.stringify(r.cal));
 });
 
 test('demand planning clamps IEEE-754 subtraction underflow so fe >= 0 and econ.D >= 0', () => {

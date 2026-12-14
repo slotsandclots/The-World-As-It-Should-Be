@@ -538,10 +538,10 @@ const CHAR_ACTIONS = registerActionTable('char', {
   },
   arrest: {
     name: 'Arrest',
-    desc: 'Lock them up: they are held in prison by name, and can be released later. Freedom and intelligentsia loyalty fall, and unrest may spike. A general who gets word before the police reach him may strike first with the units that follow him.',
+    desc: 'Lock them up: they are held in prison by name, and can be released later. Freedom and intelligentsia loyalty fall, and unrest may spike. A general who gets word before the police arrive may strike first with the units under their command.',
     roles: ['dissident', 'general'],
     targetKey: ch => ch && ch.id,
-    check: (game, c, ch) => (ch && ch.role === 'general' && c.counterBid && c.counterBid.general === ch.id ? 'He is with his troops, marching on the capital.' : null),
+    check: (game, c, ch) => (ch && ch.role === 'general' && c.counterBid && c.counterBid.general === ch.id ? `${charPron(ch).He} ${charPron(ch).is} with ${charPron(ch).his} troops, marching on the capital.` : null),
     run(game, c, ch) {
       if (typeof onCharacterAction === 'function') onCharacterAction(game, c, ch, 'arrest');
       const isFree = GOVS[c.gov].elections === 'free';
@@ -628,6 +628,15 @@ function characterAction(game, action, charId) {
 }
 
 function rng0(game, arr) { return game.rng.pick(arr); }
+
+// The words that stand for a character in a sentence, from their own record (ch.female): she or he. One
+// whose record does not say reads as "they", with the verbs that agree (is/are, has/have).
+function charPron(ch) {
+  const f = ch ? ch.female : undefined;
+  if (f === true) return { he: 'she', him: 'her', his: 'her', He: 'She', His: 'Her', is: 'is', has: 'has' };
+  if (f === false) return { he: 'he', him: 'him', his: 'his', He: 'He', His: 'His', is: 'is', has: 'has' };
+  return { he: 'they', him: 'them', his: 'their', He: 'They', His: 'Their', is: 'are', has: 'have' };
+}
 
 function roleTitle(c, ch) {
   if (ch.role === 'leader') return leaderTitle(c);

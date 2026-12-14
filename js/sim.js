@@ -28,7 +28,8 @@ const SPEND_KEYS = ['military', 'welfare', 'health', 'education', 'police', 'inf
 
 function gameDate(game, m) {
   if (m === undefined) m = game.month;
-  return MONTH_NAMES[m % 12] + ' ' + (game.startYear + Math.floor(m / 12));
+  const y = Math.floor(yearsOf(m));
+  return MONTH_NAMES[m - y * RHYTHM.YEAR] + ' ' + (game.startYear + y);
 }
 
 function ideoDist(a, b) { return Math.hypot(a.econ - b.econ, a.auth - b.auth); }

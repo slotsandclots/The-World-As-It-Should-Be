@@ -91,7 +91,7 @@ const Saves = {
     try {
       const d = JSON.parse(str);
       const c = d.countries && d.countries[d.player];
-      const date = `${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.month % 12]} ${startYearOf(d) + Math.floor(d.month / 12)}`;
+      const date = gameDate({ startYear: startYearOf(d) }, d.month);
       await this.put({ id: 'legacy', name: c ? c.name : 'Saved game', auto: false, date, month: d.month, nation: c ? c.name : '—', formal: '', color: c ? c.color : '#777', gov: c ? c.gov : 'democracy', seed: d.seed, model: d.opts && d.opts.model, campaign: !!d.campaign, v: d.v }, str);
       localStorage.removeItem('twaisb-save-v1');
     } catch (e) { /* leave the old save alone */ }
@@ -119,8 +119,7 @@ const Saves = {
       return { ok: false, error: 'Save file is missing core simulation data.' };
     }
     const cn = d.countries[d.player];
-    const startYear = startYearOf(d);
-    const date = `${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][((d.month % 12) + 12) % 12]} ${startYear + Math.floor(d.month / 12)}`;
+    const date = gameDate({ startYear: startYearOf(d) }, d.month);
     return {
       ok: true,
       data: d,
