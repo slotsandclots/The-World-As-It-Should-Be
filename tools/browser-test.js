@@ -1674,6 +1674,30 @@ const { chromium } = require('playwright');
     if (!/^(Playing .* on .*\(\d{4}\): .+\.|Music is off\.)$/.test(m.now)) errors.push('The settings should say what music plays and why: ' + m.now);
   }
 
+  // Royal marriages (14c step 3): the House page lists who of the player's house is free to marry abroad and
+  // the candidates, and sends an envoy; the Diplomacy page offers the match too.
+  {
+    await page.evaluate(() => {
+      const g = App.game, P = g.countries[g.player];
+      const F = g.countries.find(c => c.alive && c.id !== P.id && !atWarWith(g, c.id, P.id));
+      for (const X of [P, F]) if (X.gov !== 'absMonarchy') changeGovernment(g, X, 'absMonarchy', 'coup');
+      ensureHouses(g); syncNation(g, P); syncNation(g, F); setRel(g, P.id, F.id, 60); setRel(g, F.id, P.id, 60);
+      const kid = (X, female, age) => { const h = royalHouseOf(g, X), R = personOfChar(g, X.leader), s = kinPerson(g, R.spouse) || makeSpouse(g, R, R.born); return birth(g, h, R.female ? s : R, R.female ? R : s, g.month - age * RHYTHM.YEAR, female); };
+      const a = kid(P, false, 23); kid(F, true, 21);
+      UI.houseMatchFor = a.id; UI.houseSel = null;
+    });
+    await openTab('house'); await drain();
+    const card = await page.evaluate(() => [...document.querySelectorAll('#tab-body .card h3')].some(h => h.textContent === 'Marriages and claims'));
+    if (!card) errors.push('The House page should show its marriages and claims');
+    const send = await page.$('#tab-body .house-cands [data-hpropose]:not([disabled])');
+    if (!send) errors.push('The House page should list candidates abroad for a member free to marry');
+    else {
+      await send.click(); await drain();
+      const sent = await page.evaluate(() => (App.game.kin.matches || []).some(M => M.a === App.game.player && M.st === 'asked'));
+      if (!sent) errors.push('Sending an envoy from the House page should put an offer of marriage abroad');
+    }
+  }
+
   // Recorded music: a track listed for the mood plays in place of the generated score, and Settings says so.
   {
     await page.mouse.click(5, 5);
