@@ -6120,6 +6120,9 @@ test('the mandate: a honeymoon after a victory, worn down by failed bills and ye
   const r = run(`(() => {
     const g = createGame('mandate1', { size: 'small', countries: 8 }); setPlayer(g, 0); const c = g.countries[0];
     for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    // The economy neither growing nor shrinking, so only the victory, the bills, the years and legitimacy count
+    // (a world whose economy shrinks in its first months takes up to 0.3 off the mandate, by design).
+    c.growthAvg = 0;
     c.mandateWin = g.month; c.billFails = []; c.legitimacy = 70;
     const fresh = mandateOf(g, c);
     c.mandateWin = g.month - 96; c.leader.since = g.month - 96; c.billFails = [g.month - 1, g.month - 3]; c.legitimacy = 30;
@@ -11159,11 +11162,16 @@ test('buildings wear out (issue 354): owners mend what pays from real savings, t
     const poolF = E.investPool, costF = 0.5 * mendCost(c, p, good, false);
     mendBuildings(g, c, false);
     const firm = { cashPaid: 1e8 - f.cash, costF, poolMoved: poolF - E.investPool, worn: good.worn || 0 };
-    // ... and borrows from the savings what its cash cannot pay.
-    f.cash = 0; good.worn = 0.5;
+    // ... and borrows from the savings what its cash cannot pay, as far as its profit would carry the loan.
+    f.cash = 0; f.profitY = 1e9; good.worn = 0.5;
     const poolL = E.investPool;
     mendBuildings(g, c, false);
     firm.lent = poolL - E.investPool; firm.debt = f.debt;
+    // A firm whose profit cannot carry the loan does not borrow to mend: its level is left worn.
+    f.cash = 0; f.debt = 0; f.profitY = 0; good.worn = 0.5;
+    const poolN = E.investPool;
+    mendBuildings(g, c, false);
+    firm.noCredit = { lent: poolN - E.investPool, debt: f.debt, worn: good.worn };
     c.firms = c.firms.filter(x => x !== f); delete good.own;
     // The one that earns nothing is left to wear: worn through, a level closes and its hands go with it.
     bad.worn = 0.995; const lv0 = bad.level, closed0 = g.stats.wornClosed || 0;
@@ -11203,6 +11211,7 @@ test('buildings wear out (issue 354): owners mend what pays from real savings, t
   assert(Math.abs(r.mend.repairPaid - r.mend.paid) < 1e-6 && r.mend.repK > 0, 'what is paid is counted as the month\'s mending, on the province\'s building sites');
   assert(Math.abs(r.firm.cashPaid - r.firm.costF) < r.firm.costF * 1e-9 && Math.abs(r.firm.poolMoved) < 1e-6 && r.firm.worn === 0, 'a named firm pays for its own levels from its cash: ' + JSON.stringify(r.firm));
   assert(Math.abs(r.firm.lent - r.firm.costF) < r.firm.costF * 1e-9 && Math.abs(r.firm.debt - r.firm.costF) < r.firm.costF * 1e-9, 'a firm without cash borrows from the nation\'s savings: ' + JSON.stringify(r.firm));
+  assert(Math.abs(r.firm.noCredit.lent) < 1e-6 && r.firm.noCredit.debt === 0 && r.firm.noCredit.worn === 0.5, 'a firm whose profit cannot carry the loan does not borrow to mend: ' + JSON.stringify(r.firm));
   assert(r.close.lv1 === r.close.lv0 - 1 && r.close.closed === 1 && r.close.cap, 'a level worn through closes, and a worn works runs only what stands: ' + JSON.stringify(r.close));
   assert(r.shed.worn === 1.5 && Math.abs(r.shed.cap - 0.25) < 1e-9, 'a level that closes for another reason takes its wear with it: ' + JSON.stringify(r.shed));
   assert(Math.abs(r.repairs - r.rp) < Math.max(1, r.rp * 1e-6), 'last month\'s mending is construction this month: ' + r.repairs + ' vs ' + r.rp);

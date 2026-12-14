@@ -3438,7 +3438,12 @@ function runRetools(game, c) {
     if (r.lv != null && b.level > r.lv) { const add = (r.k || RETOOL.COST) * constructionCost(c, b.t, r.funder === 'state') * (b.level - r.lv); r.left += add; r.cost += add; r.lv = b.level; }
     if (game.month < r.done || r.left > 1e-6) return true;
     const from = recipeOf(b);
-    b.m = r.m; b.wear = undefined; // new machines
+    // Trams only in towns (wave 2 brief 12): a town that has shrunk below the mark while its works was being retooled
+    // gets the best the owners can have there without the wires (the lines a town already has are kept, not torn up).
+    const ms = BUILDINGS[b.t].methods || [];
+    let m = r.m;
+    if (!methodFits(ms[m], p)) { const alt = E._bestN && E._bestN[b.t]; m = alt != null && methodFits(ms[alt], p) ? alt : (b.m || 0); }
+    if (m !== (b.m || 0)) { b.m = m; b.wear = undefined; } // new machines
     // The works' smoothed value added starts from what the new method makes, so pay per head does not dip.
     const pv = E._pva, to0 = recipeOf(b);
     if (pv && pv[from.key] > 0 && pv[to0.key] > 0 && b.vaS != null) b.vaS *= pv[to0.key] / pv[from.key];
@@ -3593,8 +3598,12 @@ function mendBuildings(game, c, first) {
     for (const x of list) {
       const { p, b, cost } = x;
       let paid = 0;
-      // A named firm pays for its own levels from its cash, and borrows the rest from the nation's savings.
-      const owe = [];
+      // A named firm pays for its own levels from its cash, and borrows the rest from the nation's savings as far as
+      // its banks would lend it for a new works (firms.js: FIRM_MONEY.DEBT_YEARS of its profit, and nothing while it is
+      // short of cash or cut off). What it can neither pay nor borrow is left worn: a firm that earns too little to
+      // carry the loan no longer borrows itself into bankruptcy to mend.
+      const owe = [], debtYears = typeof FIRM_MONEY !== 'undefined' ? FIRM_MONEY.DEBT_YEARS : 2.5;
+      let unfunded = 0;
       if (side === 'private' && b.own) {
         // The firms' shares of the private levels. A level worn through this month has closed (wearBuildings) before
         // its firm's count is trimmed (firms.js), so the firms may hold more levels than stand: share by what they
@@ -3607,13 +3616,18 @@ function mendBuildings(game, c, first) {
           if (!f) continue;
           const part = Math.min(cost * Math.max(0, b.own[k] || 0) / pl, Math.max(0, cost - paid)), cash = Math.min(Math.max(0, f.cash || 0), part);
           f.cash -= cash; paid += cash;
-          if (part > cash) owe.push([f, part - cash]);
+          if (part > cash) {
+            const credit = !(f.noCredit > game.month) && (f.cash || 0) >= 0 ? Math.max(0, debtYears * Math.max(0, f.profitY || 0) - (f.debt || 0)) : 0;
+            const loan = Math.min(part - cash, credit);
+            if (loan > 0) owe.push([f, loan]);
+            unfunded += part - cash - loan;
+          }
         }
       }
-      const rest = Math.max(0, cost - paid), pay = Math.min(rest, room);
+      const left = cost - unfunded - paid, rest = left > cost * 1e-9 ? left : 0, pay = Math.min(rest, room);
       room -= pay; E[pool] -= pay; paid += pay;
       if (owe.length && rest > 0) for (const [f, o] of owe) f.debt = (f.debt || 0) + o * pay / rest;
-      if (!(paid > 0)) break;
+      if (!(paid > 0)) { if (room > 0) continue; break; }
       const frac = Math.min(1, paid / cost);
       if (side === 'private') b.worn -= (b.worn - Math.min(b.worn, b.wornS || 0)) * frac;
       else if (x.all) { b.worn *= 1 - frac; if (b.wornS) b.wornS *= 1 - frac; }
