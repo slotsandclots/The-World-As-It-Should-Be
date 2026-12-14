@@ -255,6 +255,12 @@ function bidEmigrate(game, c, t, share, to) {
     to.cult = normShares(to.cult); if (to.rel) to.rel = normShares(to.rel);
     gone += n;
   }
+  // The regime step runs after the month's national totals are counted (sim.js tickCountry): both nations count
+  // the move now, or a small host would show last month's people while its province holds the newcomers.
+  if (gone > 0) {
+    recomputeCountry(game, c);
+    if (to.owner >= 0 && game.countries[to.owner]) recomputeCountry(game, game.countries[to.owner]);
+  }
   return gone;
 }
 
