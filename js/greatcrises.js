@@ -133,7 +133,7 @@ function crisisGrudges(game) {
   for (let i = ch.length - 1; i >= 0 && ch[i].m >= since; i--) {
     const r = ch[i];
     if (r.t === 'removal' && r.a.length > 1) removal.add(r.a[0] + ':' + r.a[1]);
-    else if (r.t === 'default' && r.m >= game.month - GPCRISIS.DEBT_YEARS * RHYTHM.YEAR) for (let j = 1; j < r.a.length; j++) dflt.add(r.a[0] + ':' + r.a[j]);
+    else if ((r.t === 'default' || r.t === 'loanDefault') && r.m >= game.month - GPCRISIS.DEBT_YEARS * RHYTHM.YEAR) for (let j = 1; j < r.a.length; j++) dflt.add(r.a[0] + ':' + r.a[j]);
   }
   const out = { m: game.month, n: ch.length, removal, dflt };
   Object.defineProperty(game, '_crisisGrudges', { value: out, writable: true, configurable: true, enumerable: false });
