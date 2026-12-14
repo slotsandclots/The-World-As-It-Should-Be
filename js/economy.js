@@ -1273,7 +1273,7 @@ const JOBLESS = {
   SKILL_MONTHS: 48,   // jobless workers and clerks lose their trade and become laborers over about four years
   // who among the jobless takes these jobs first: an artisan put out of work by machines takes a factory hand's place
   // (15d step 2), a jobless hand learns a craft where a shop needs one
-  FILL: { laborers: ['workers', 'artisans', 'clerks'], workers: ['artisans', 'laborers'], artisans: ['workers'], soldiers: ['laborers', 'workers'] },
+  FILL: { laborers: ['workers', 'artisans', 'clerks'], workers: ['artisans', 'laborers'], artisans: ['workers', 'laborers'], soldiers: ['laborers', 'workers'] },
   SLIDE: { artisans: 'workers' }, // the long-term jobless of these trades fall to this one (others: laborers)
   RECRUIT: 0.06,      // share of the soldiers still wanted who enlist in a month (the pace the army used to grow at; Order item 15)
   CALLUP: 0.1,        // under mobilization, share of the soldiers still wanted called up from the workforce in a month,
@@ -2642,8 +2642,9 @@ function tickAccounts(game, warmup) {
         } else {
           const fire = (N - want) * (t === 'soldiers' ? 0.3 : 0.06);
           // The ruined owner, the foreclosed landowner and the dismissed official fall a rung, not to the land
-          // (the ladder, ladder.js); the rest go back to the land.
-          if (warmup || typeof ladderFall !== 'function' || !ladderFall(game, c, p, t, fire)) { p.pops[t] -= fire; p.pops.peasants += fire; }
+          // where a place is open below (the ladder, ladder.js); the rest go back to the land.
+          const placed = warmup || typeof ladderFall !== 'function' ? 0 : ladderFall(game, c, p, t, fire, J);
+          if (fire > placed) { const rest = Math.min(fire - placed, p.pops[t]); p.pops[t] -= rest; p.pops.peasants += rest; }
           if (t === 'soldiers') c.econ.discharged = (c.econ.discharged || 0) + fire;
         }
       }

@@ -12258,6 +12258,8 @@ test('the ladder: people climb and fall between classes with their savings, for 
     // A dismissed official joins the clerks; a soldier sent home is not the ladder's.
     out.dismissed = ladderFall(g, c, p, 'officials', 5);
     out.soldier = ladderFall(g, c, p, 'soldiers', 5);
+    // With no desk open, a dismissed official is not made a jobless clerk: the labor market sends them to the land.
+    out.noRoom = ladderFall(g, c, p, 'officials', 5, { clerks: p.pops.clerks }) === 0 && ladderFall(g, c, p, 'officials', 5, { clerks: p.pops.clerks + 2 }) > 1.9;
     // Over years the nations count the year's flows, and the people screen tells of them.
     c.ladder = null;
     play(g, 30);
@@ -12272,6 +12274,7 @@ test('the ladder: people climb and fall between classes with their savings, for 
   assert(r.schooled[1] > r.schooled[0] && r.schooled[0] > 0 && r.schooledKept, 'schooled children take desks, more as more read: ' + r.schooled);
   assert(r.fell && r.ruined[0] > 0 && r.ruined[1] > 0 && r.ruined[2] && r.ruinKept, 'a ruined owner falls to a desk or a craft with a share of their savings: ' + r.ruined);
   assert(r.dismissed && !r.soldier, "dismissed officials join the clerks; soldiers are not the ladder's");
+  assert(r.noRoom, 'the fallen take only the places open below them');
   assert(r.year && Object.keys(r.year).length >= 2, "the year's flows are counted: " + JSON.stringify(r.year));
   assert(r.voice, 'the people screen tells of the ladder');
   assert(!r.sane.length, 'the world stays sane: ' + r.sane.slice(0, 3));

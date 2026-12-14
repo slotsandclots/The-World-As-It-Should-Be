@@ -11,7 +11,7 @@
 //     as a Pareto tail, LADDER.TAIL), and only into places that are open;
 //   - a schooled child of the laboring classes takes a clerk's desk: the children coming of age in the
 //     province who learned to read (its literacy), as far as desks are open, before the peasants' sons;
-//   - a ruined capitalist falls to a clerk's desk or a craft, a foreclosed landowner to the land: when the
+//   - a ruined capitalist falls to a clerk's desk or a craft where one is open, a foreclosed landowner to the land: when the
 //     works or estates they owned are gone (bankruptcies close works, credit.js; idle works close, economy.js)
 //     there are fewer owners' places than owners, and those left over fall, keeping a share of their savings
 //     (the rest went to their creditors and stays with the class that bought them out);
@@ -97,16 +97,22 @@ function ladderRise(game, c, p, t, gap) {
   return 0;
 }
 
-// Where a class's surplus goes when it has more people than places (n: the month's fallen). Returns true
-// when the ladder placed them (the labor market then does not send them back to the land).
-function ladderFall(game, c, p, t, n) {
+// Where a class's surplus goes when it has more people than places (n: the month's fallen; J: the province's
+// places by class this month). The fallen take only the places open in the rung below (a ruined owner does not
+// become a jobless clerk); those for whom no place is open go back to the land, as everyone did before the
+// ladder. Returns how many the ladder placed; the labor market sends the rest to the land.
+function ladderFall(game, c, p, t, n, J) {
   const to = LADDER.FALL[t];
-  if (!to || !(n > 0) || !p.pops || !(p.pops[t] > n)) return false;
+  if (!to || !(n > 0) || !p.pops || !(p.pops[t] > n)) return 0;
   const carry = ((p.wealth && p.wealth[t]) || 0) * (LADDER.KEEP[t] == null ? 1 : LADDER.KEEP[t]);
   let moved = 0;
-  for (const d in to) moved += ladderMove(p, t, d, n * to[d], carry);
+  for (const d in to) {
+    // The land takes everyone; a trade only as many as it has places nobody holds.
+    const open = d === 'peasants' || !J ? Infinity : Math.max(0, (J[d] || 0) - (p.pops[d] || 0));
+    moved += ladderMove(p, t, d, Math.min(n * to[d], open), carry);
+  }
   if (moved > 0) ladderCount(game, c, t === 'officials' ? 'dismissed' : t === 'landowners' ? 'foreclosed' : 'ruined', moved);
-  return true;
+  return moved;
 }
 
 // The ladder's last full year in a nation, for the interface (read-only): counts by flow, or null.
