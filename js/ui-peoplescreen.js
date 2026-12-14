@@ -133,6 +133,7 @@ Object.assign(UI, {
         if (v.occupied) chips.push('<span class="ps-chip bad">under occupation</span>');
         if (v.slum) chips.push('<span class="ps-chip bad">in a slum</span>');
         chips.push(`<span class="ps-chip">${v.reads ? 'can read' : 'no one reads'}</span>`);
+        if (v.want && v.want.months >= 6) chips.push(`<span class="ps-chip ${v.want.months >= 36 ? 'bad' : 'warn'}" title="What their class in ${esc(v.provName)} wants most, unmet for ${yearsOf(v.want.months).toFixed(1)} years${v.want.doorText ? `; lately some of them ${esc(v.want.doorText)}` : ''}">want ${esc(v.want.name.toLowerCase())}${v.want.months >= 12 ? `, ${Math.floor(yearsOf(v.want.months))} yr` : ''}${v.want.doorText ? ` · ${esc(v.want.doorText)}` : ''}</span>`);
       }
       const mood = v.sol == null ? 0 : v.sol - v.expect;
       h += `<div class="gs-box ps-fam${v.gone ? ' gone' : ''}" data-fam="${v.id}">
@@ -182,8 +183,32 @@ Object.assign(UI, {
     return h + `<p class="small muted gs-legend">Money is a head, a month. Bar: <span style="color:${PS_TIER_COLORS.basic}">■</span> basic needs, <span style="color:${PS_TIER_COLORS.everyday}">■</span> everyday goods, <span style="color:${PS_TIER_COLORS.luxury}">■</span> luxuries, <span style="color:${PS_TIER_COLORS.saved}">■</span> saved, <span style="color:${PS_TIER_COLORS.borrowed}">■</span> drawn from savings. Hover a class for its basket and price squeezes.</p>`;
   },
 
+  // Wants that last (wants.js): each class's foremost wants across its provinces, how long they have gone
+  // unmet, and what people did about them; then the latest of those acts.
+  psLastingHtml(c, g) {
+    if (typeof classWantsLasting !== 'function' || !g.wants) return '';
+    const yrs = m => m < 12 ? `${Math.max(1, Math.round(m))} month${Math.round(m) === 1 ? '' : 's'}` : `${yearsOf(m).toFixed(m < 36 ? 1 : 0)} years`;
+    const DID = typeof WANT_DOOR_WORDS !== 'undefined' ? WANT_DOOR_WORDS : {};
+    let rows = '';
+    for (const t of POP_KEYS) {
+      const L = classWantsLasting(g, c, t).filter(x => x.n >= 500).slice(0, 2);
+      for (const x of L) {
+        const did = Object.entries(x.did).sort((a, b) => b[1] - a[1]).map(([d]) => DID[d] ? DID[d].plural : d);
+        rows += `<div class="kv small"><span><b>${esc(POP_TYPES[t].name)}</b>: ${esc(x.name.toLowerCase())} <span class="muted">· ${fmtPop(x.n)}, most in <span class="click" data-act="psprov" data-prov="${x.where}">${esc(g.world.provinces[x.where].name)}</span></span></span>`
+          + `<span class="${x.age >= 36 ? 'bad' : x.age >= 12 ? 'warn' : 'muted'}">unmet ${yrs(x.age)}${did.length ? ` <span class="muted">· ${esc(voiceList(did.slice(0, 3)))}</span>` : ''}</span></div>`;
+      }
+    }
+    const acts = typeof wantActsOf === 'function' ? wantActsOf(g, c).slice(0, 8) : [];
+    const N = g.wants.n[c.id], year = N ? Object.entries(N.ly || {}).filter(([, n]) => n >= 1) : [];
+    let h = `<div class="gs-box ps-lasting"><div class="gs-sub">Wants that last, and what people do about them</div>${rows || '<p class="small muted">No want has gone unmet for long.</p>'}`;
+    if (year.length) h += `<div class="small muted">Last year: ${esc(voiceList(year.sort((a, b) => b[1] - a[1]).map(([d, n]) => `${fmtPop(n)} ${DID[d] ? DID[d].past : d}`)))}.</div>`;
+    if (acts.length) h += `<ul class="ps-voices">${acts.map(a => `<li class="${a.door === 'radical' ? 'bad' : ''} click" data-act="psprov" data-prov="${a.prov}"><span class="muted">${esc(gameDate(g, a.m))}</span> ${esc(wantActText(g, c, a))}</li>`).join('')}</ul>`;
+    return h + '</div>';
+  },
+
   // Every want of every class, gathered: what it is, who wants it and how many people they are.
   psWantsHtml(c, g) {
+    const lasting = this.psLastingHtml(c, g);
     const by = {};
     for (const t of POP_KEYS) {
       const L = classLife(g, c, t);
@@ -194,10 +219,10 @@ Object.assign(UI, {
       }
     }
     const rows = Object.values(by).sort((a, b) => b.w - a.w);
-    if (!rows.length) return '<p class="small muted">The people want for nothing they can name.</p>';
+    if (!rows.length) return lasting + '<p class="small muted">The people want for nothing they can name.</p>';
     const max = Math.max(...rows.map(r => r.n));
     const KIND = { work: 'Jobs', food: 'Food', everyday: 'Goods', luxury: 'Goods', shortage: 'Goods', home: 'Homes', land: 'Land', care: 'Care', demand: 'A law' };
-    let h = '<div class="ps-wantlist">';
+    let h = lasting + '<div class="ps-wantlist">';
     for (const r of rows) {
       h += `<div class="gs-box ps-want"><div class="ps-want-head"><span class="ps-kind">${KIND[r.key] || ''}</span><b>${esc(r.text)}</b><span class="muted small">${fmtPop(r.n)} people</span></div>
         <div class="es-bar-track"><i style="width:${(r.n / max * 100).toFixed(1)}%"></i></div>

@@ -177,6 +177,8 @@ test('save and load round-trip', () => {
   // Wave 3 landed together (December 14, 2026): the state a save used to leave out (the save-drift fix), royal
   // matches, know-how spreading along ties, merchant fleets (a fleet and its yards per nation), colonies' ledgers,
   // war aims and peace treaties took this world to 9.61e5.
+  // The wants that last (15d step 5: each class's foremost want in each province, kept as one short line a province,
+  // and the nations' latest acts) add about 2.3e4 (9.84e5 here).
   assert(r.size < 9.9e5, 'save is too large for local storage: ' + r.size);
 });
 
@@ -1895,9 +1897,10 @@ test('manpower from the pops: the army is the men who joined, recruited from the
     const enl = { got, army: cc.army - e0.army, men: soldiersIn(cc) - e0.men, people: people(b) - e0.people, want: e0.army * 0.04 };
     // Standing down: a budget cut to a third sends men home, and they leave the army as they go.
     const cd = a.countries.find(c => c.alive && c.id !== 0 && c.id !== n && c.army > 1000 && !isAtWar(a, c.id));
-    cd.policy.military /= 3;
+    // The cut is held for the four months: the nation's own budget review may otherwise undo it at once.
+    const cut = cd.policy.military / 3;
     const down = [];
-    for (let i = 0; i < 4; i++) { tick(a); a.pending.length = 0; down.push({ army: cd.army, men: cd.econ.N.soldiers, want: cd.armyWant }); }
+    for (let i = 0; i < 4; i++) { cd.policy.military = cut; tick(a); a.pending.length = 0; down.push({ army: cd.army, men: cd.econ.N.soldiers, want: cd.armyWant }); }
     return { gaps, army0, steps, workA, workB, allA, allB, M, enl, down, bad: __sane(a).concat(__sane(b)) }; })()`);
   assert(r.gaps.length > 0 && Math.max(...r.gaps) < 0.05, 'no army should be larger than the soldiers serving: ' + r.gaps.map(x => x.toFixed(3)));
   assert(r.steps.every(s => s.army <= Math.max(r.army0, s.men) * 1.001), 'the army should grow no faster than the men who join: ' + JSON.stringify(r.steps));
@@ -12148,6 +12151,66 @@ test('spheres of influence: influence from debts, trade and ties; spheres and gr
   assert(r.gp2 === r.n2, 'a running world keeps the same number of great powers: ' + [r.gp2, r.n2]);
   assert(r.ratio.out <= 1 + 1e-9 && r.ratio.in >= 1 - 1e-9, 'the great-power ambition measures against the ranking that seats great powers: ' + JSON.stringify(r.ratio));
   assert(!r.bad.length, r.bad.join('; '));
+});
+
+// Wants that last, and people who act on them (wants.js; "People with lives of their own", step 5).
+test('wants that last: each class keeps its foremost want, and people try the doors their laws leave open', () => {
+  const r = run(`(() => {
+    const play = (g, n) => { for (let i = 0; i < n; i++) { tick(g); g.pending.length = 0; } };
+    const g = createGame('wants1', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    play(g, 48);
+    const W = g.wants, out = { bad: [] };
+    let n = 0;
+    for (const pid in W.p) for (const t in W.p[pid]) {
+      n++; const w = W.p[pid][t], p = g.world.provinces[pid];
+      if (!WANT_KINDS.includes(w.k) || !POP_TYPES[t] || t === 'soldiers' || w.s > g.month || !p || p.owner < 0) out.bad.push(pid + ':' + t + ':' + w.k);
+      // The want on record is one the province really has now (read again from the gaps).
+      if (!provinceWantsOf(g, g.countries[p.owner], p, t).some(x => x.k === w.k)) out.bad.push('stale ' + pid + ':' + t + ':' + w.k);
+    }
+    out.n = n;
+    out.doors = Object.assign({}, W.st.doors);
+    out.screen = classWantsLasting(g, g.countries[0], 'peasants').concat(classWantsLasting(g, g.countries[0], 'laborers')).length;
+    out.text = wantActsOf(g, g.countries[0]).concat(...g.countries.map(c => wantActsOf(g, c))).every(a => !/NaN|undefined/.test(wantActText(g, g.countries[a.prov != null ? g.world.provinces[a.prov].owner : 0] || g.countries[0], a)));
+    // A police state: gatherings banned, leaving forbidden, nowhere at home to go. An old want of bread leads the
+    // peasants to the radical wing, which remembers the cause and the place.
+    const c = g.countries[1], p = provincesOf(g, c.id).find(q => (q.pops.peasants || 0) > 1000);
+    c.laws.assembly = 'banned'; c.emigBan = g.month + 120;
+    W.p[p.id] = { peasants: { k: 'bread', s: g.month - 60, w: 1 } };
+    const m = ensureMovements(c).agrarian, anger0 = m.angry || 0, sup0 = m.support;
+    const keepMove = wantMoveTo; wantMoveTo = () => null;
+    try { wantsOnTheRoad(g, () => {}, new Map()); } finally { wantMoveTo = keepMove; }
+    out.radical = (m.angry || 0) > anger0 && m.support > sup0 && !!m.cause && m.cause.k === 'bread' && g.world.provinces[m.cause.p].owner === c.id && m.cause.m === g.month && W.p[p.id].peasants.d === 'radical';
+    out.rdbg = [anger0, m.angry, sup0, m.support, m.cause, p.id];
+    // A free state: free unions, gatherings protected. An old want of work leads the workers into a union paid with
+    // their own dues, and to petition the government, which answers with a real thing.
+    const d = g.countries[2];
+    const dq = provincesOf(g, d.id).find(x => (x.pops.workers || 0) > 1000);
+    d.laws.assembly = 'protected'; d.laws.labor = 'unions'; d.econ.unionMembers = 0.1;
+    for (const x of provincesOf(g, d.id)) delete W.p[x.id];
+    W.p[dq.id] = { workers: { k: 'work', s: g.month - 40, w: 1 } };
+    wantNation(g, d.id).pet = null;
+    const um0 = unionMembers(d), pw0 = d.policy.publicWorks || 0;
+    const keepPick = wantAiAnswer; const asked = [];
+    wantAiAnswer = (game, cc, ev, ctx) => { asked.push(ev.id); resolveEventFor(game, cc, ev, 0, ctx); return 0; };
+    try { wantsOnTheRoad(g, () => {}, new Map()); } finally { wantAiAnswer = keepPick; }
+    out.union = unionMembers(d) > um0;
+    out.petition = asked.includes('peoplesPetition') && W.p[dq.id].workers.g === g.month && d.policy.publicWorks > pw0;
+    // Saves and snapshots carry the record and its stream.
+    W.rs = wantRng(g).getState();
+    const g2 = deserializeGame(serializeGame(g));
+    out.saved = JSON.stringify(wantsForSave(g2).p) === JSON.stringify(wantsForSave(g).p) && wantRng(g2).getState() === W.rs;
+    play(g2, 6); out.goesOn = !!g2.wants && __sane(g2).length === 0;
+    const snap = structuredClone(snapshotGame(g));
+    out.snap = snap.streams._wantRng === g._wantRng.getState() && !!snap.game.wants;
+    return out;
+  })()`);
+  assert(!r.bad.length, 'every want on record is a real gap there now: ' + r.bad.slice(0, 4).join(' | '));
+  assert(r.n > 20, 'four years give many lasting wants: ' + r.n);
+  assert(r.screen >= 1 && r.text, 'the people screen reads them in words');
+  assert(r.radical, 'with every lawful door shut, an old want goes to the radical wing with its cause and place: ' + JSON.stringify(r.rdbg));
+  assert(r.union, 'where unions are free, wage earners wanting work join one');
+  assert(r.petition, 'a petition for work granted raises public works, which hire the jobless where they are: ' + JSON.stringify(r));
+  assert(r.saved && r.goesOn && r.snap, 'saves and snapshots carry the wants: ' + [r.saved, r.goesOn, r.snap]);
 });
 
 let failed = 0;

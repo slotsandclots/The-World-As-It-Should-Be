@@ -395,6 +395,8 @@ function migrate(game) {
       }
     }
   }
+  // The people whose wants have gone long unmet try the doors open to them, the road among them (wants.js).
+  if (typeof wantsOnTheRoad === 'function') wantsOnTheRoad(game, move, ways);
   // A wall that kills many is remembered by the country whose people died there, and makes the news.
   for (const c of game.countries) {
     const by = c._wallBy; c._wallBy = null;

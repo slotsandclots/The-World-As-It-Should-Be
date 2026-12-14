@@ -171,7 +171,7 @@ const EVENT_SCENES = {
   strike: 'crowd', students: 'crowd', agitation: 'crowd', march: 'crowd',
   scandal: 'press', ministerScandal: 'press', scandalBreaks: 'press', manifesto: 'press', press: 'press',
   ministerResigns: 'parliament', opposition: 'parliament', debate: 'parliament', dialogue: 'parliament',
-  petition: 'parliament', termLimit: 'parliament', impeachment: 'parliament', exception: 'courtroom', enablingAct: 'parliament',
+  petition: 'parliament', peoplesPetition: 'crowd', termLimit: 'parliament', impeachment: 'parliament', exception: 'courtroom', enablingAct: 'parliament',
   generals: 'army', plot: 'army', generalUltimatum: 'army', generalReturns: 'army', border: 'army', stabInBack: 'army',
   assassination: 'city', spy: 'spy',
   boom: 'factory', inflation: 'bank', crash: 'bank', bankCrisis: 'bank', debtCrisis: 'bank', payCrisis: 'bank', currencyRun: 'bank',
