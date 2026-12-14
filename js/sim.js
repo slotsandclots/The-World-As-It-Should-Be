@@ -2691,7 +2691,7 @@ function serializeGame(game, opts) {
     changes: typeof changesForSave === 'function' ? changesForSave(game) : null,
     kin: typeof kinForSave === 'function' ? kinForSave(game) : null,
     households: typeof householdsForSave === 'function' ? householdsForSave(game) : null,
-    wants: game.wants || undefined,
+    wants: typeof wantsForSave === 'function' ? wantsForSave(game) : game.wants || undefined,
     biz: game.biz || null,
     bidRs: game.bidRs == null ? undefined : game.bidRs,
     removalRs: game.removalRs == null ? undefined : game.removalRs,
@@ -2891,7 +2891,7 @@ function deserializeGame(str) {
     households: typeof householdsFromSave === 'function' ? householdsFromSave(d.households) : null,
     biz: d.biz || null,
   };
-  if (d.wants) game.wants = d.wants;
+  if (d.wants) game.wants = typeof wantsFromSave === 'function' ? wantsFromSave(d.wants) : d.wants;
   if (d.bidRs != null) game.bidRs = d.bidRs;
   if (d.embargoes) game.embargoes = d.embargoes;
   // The ideas this era holds back (ideas.js), and the end date (a save from before end dates has none).

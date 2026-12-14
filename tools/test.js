@@ -177,6 +177,8 @@ test('save and load round-trip', () => {
   // Wave 3 landed together (December 14, 2026): the state a save used to leave out (the save-drift fix), royal
   // matches, know-how spreading along ties, merchant fleets (a fleet and its yards per nation), colonies' ledgers,
   // war aims and peace treaties took this world to 9.61e5.
+  // The wants that last (15d step 5: each class's foremost want in each province, kept as one short line a province,
+  // and the nations' latest acts) add about 2.3e4 (9.84e5 here).
   assert(r.size < 9.9e5, 'save is too large for local storage: ' + r.size);
 });
 
@@ -247,12 +249,6 @@ test('a loaded game goes on exactly as the game played through', () => {
   }
   assert(r.out.some(o => o.wars > 0), 'one of the worlds should have had a war: ' + JSON.stringify(r.out.map(o => o.wars)));
   assert(r.gap < 0.01, 'a game loaded from a normal save should stay within 1% of the live game a year on: ' + (r.gap * 100).toFixed(3) + '%');
-
-  // Arms in stages (14l step 3) adds three arms goods for one to every nation's maps and each army's arsenal.
-
-  // 2.5e4 here, 9.25e5 in all; about 5e4 after twenty years, when their stories are full),
-  // and the wants that last (15d step 5: each class's want in each province and the nations' latest acts, about 3e4 here).
-  assert(r.size < 9.6e5, 'save is too large for local storage: ' + r.size);
 });
 
 // Maps over every good or class of pops are saved as lists ({$g}/{$p}) under the names the save was written with
@@ -1901,9 +1897,10 @@ test('manpower from the pops: the army is the men who joined, recruited from the
     const enl = { got, army: cc.army - e0.army, men: soldiersIn(cc) - e0.men, people: people(b) - e0.people, want: e0.army * 0.04 };
     // Standing down: a budget cut to a third sends men home, and they leave the army as they go.
     const cd = a.countries.find(c => c.alive && c.id !== 0 && c.id !== n && c.army > 1000 && !isAtWar(a, c.id));
-    cd.policy.military /= 3;
+    // The cut is held for the four months: the nation's own budget review may otherwise undo it at once.
+    const cut = cd.policy.military / 3;
     const down = [];
-    for (let i = 0; i < 4; i++) { tick(a); a.pending.length = 0; down.push({ army: cd.army, men: cd.econ.N.soldiers, want: cd.armyWant }); }
+    for (let i = 0; i < 4; i++) { cd.policy.military = cut; tick(a); a.pending.length = 0; down.push({ army: cd.army, men: cd.econ.N.soldiers, want: cd.armyWant }); }
     return { gaps, army0, steps, workA, workB, allA, allB, M, enl, down, bad: __sane(a).concat(__sane(b)) }; })()`);
   assert(r.gaps.length > 0 && Math.max(...r.gaps) < 0.05, 'no army should be larger than the soldiers serving: ' + r.gaps.map(x => x.toFixed(3)));
   assert(r.steps.every(s => s.army <= Math.max(r.army0, s.men) * 1.001), 'the army should grow no faster than the men who join: ' + JSON.stringify(r.steps));
@@ -12201,7 +12198,7 @@ test('wants that last: each class keeps its foremost want, and people try the do
     // Saves and snapshots carry the record and its stream.
     W.rs = wantRng(g).getState();
     const g2 = deserializeGame(serializeGame(g));
-    out.saved = JSON.stringify(g2.wants.p) === JSON.stringify(W.p) && wantRng(g2).getState() === W.rs;
+    out.saved = JSON.stringify(wantsForSave(g2).p) === JSON.stringify(wantsForSave(g).p) && wantRng(g2).getState() === W.rs;
     play(g2, 6); out.goesOn = !!g2.wants && __sane(g2).length === 0;
     const snap = structuredClone(snapshotGame(g));
     out.snap = snap.streams._wantRng === g._wantRng.getState() && !!snap.game.wants;

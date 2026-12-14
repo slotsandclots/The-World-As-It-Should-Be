@@ -128,6 +128,33 @@ function wantEnded(game, w) {
 
 // The months a want has gone unmet.
 function wantAge(game, w) { return w ? game.month - w.s : 0; }
+// Saves keep each province's wants as one short line, "class:kind,s,w,d,dm,g,r,pm;..." (a want's fields in that
+// order, empty where unset), about half the size of the objects; a save from before reads as it was.
+const WANT_FIELDS = ['s', 'w', 'd', 'dm', 'g', 'r', 'pm'];
+function wantsForSave(game) {
+  const W = game.wants;
+  if (!W) return undefined;
+  const p = {};
+  for (const id in W.p) {
+    const P = W.p[id];
+    p[id] = Object.keys(P).map(t => t + ':' + [P[t].k].concat(WANT_FIELDS.map(f => P[t][f] == null ? '' : P[t][f])).join(',').replace(/,+$/, '')).join(';');
+  }
+  return Object.assign({}, W, { p });
+}
+function wantsFromSave(d) {
+  if (!d || !d.p) return d;
+  for (const id in d.p) {
+    if (typeof d.p[id] !== 'string') continue;
+    const P = {};
+    for (const e of d.p[id].split(';')) {
+      const i = e.indexOf(':'), a = e.slice(i + 1).split(','), w = { k: a[0] };
+      WANT_FIELDS.forEach((f, j) => { const v = a[j + 1]; if (v != null && v !== '') w[f] = f === 'd' ? v : +v; });
+      P[e.slice(0, i)] = w;
+    }
+    d.p[id] = P;
+  }
+  return d;
+}
 function wantOf(game, pid, t) { const W = game.wants, P = W && W.p[pid]; return P ? P[t] || null : null; }
 
 function tickWants(game) {
