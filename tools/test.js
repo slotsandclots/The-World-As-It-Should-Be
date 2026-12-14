@@ -1025,7 +1025,8 @@ test('trusts and the competition law (14b step 5): idle works raise the price th
     const saved = deserializeGame(serializeGame(g)).countries[cid].firms.find(x => x.id === fid);
     // Under the antitrust law: no merger that gives control of the trade, and the courts break the trust up.
     c.laws.competition = 'antitrust';
-    const rival = c.firms.find(x => x !== f && (x._out[gk] || 0) > 0) || null;
+    // A firm founded since the month's books has no output tallied yet.
+    const rival = c.firms.find(x => x !== f && ((x._out && x._out[gk]) || 0) > 0) || null;
     const barred = rival ? mergerBarred(g, c, f, rival) : null;
     // Levels counted from the works themselves (a firm's own tally is last month's).
     const heldLv = () => { let s = 0; for (const p of provsOfNation(g, c)) for (const b of p.buildings) for (const k in b.own || {}) if (c.firms.some(x => x.id === +k)) s += b.own[k]; return s; };
@@ -1884,6 +1885,9 @@ test('manpower from the pops: the army is the men who joined, recruited from the
     const all = g => g.world.provinces.filter(p => p.owner === 0 && a.world.provinces[p.id].owner === 0 && b.world.provinces[p.id].owner === 0 && p.pops).reduce((s, p) => s + p.pops.laborers + p.pops.workers, 0);
     const steps = [];
     for (let i = 0; i < 3; i++) { tick(a); a.pending.length = 0; tick(b); b.pending.length = 0; steps.push({ army: ca.army, men: ca.econ.N.soldiers, want: ca.armyWant }); }
+    // The summary is read while the call-up stands: a war that ends in peace before five months sends the reserves home.
+    const M = armyManpower(a, ca);
+    M.mob = ca.mobilized;
     // The call-up's mark on the workforce is read after five months: after three it was about half a percent,
     // the size of the difference two wars that go differently make to who is in work.
     for (let i = 0; i < 2; i++) { tick(a); a.pending.length = 0; tick(b); b.pending.length = 0; }
@@ -1891,6 +1895,8 @@ test('manpower from the pops: the army is the men who joined, recruited from the
     const workA = work(a), workB = work(b), allA = all(a), allB = all(b);
     const M = armyManpower(a, ca);
     M.mob = ca.mobilized;
+
+    const workA = work(a), workB = work(b);
     // Men who join at once (events: militias folded in, ships' crews) come out of the people, and the army grows by them alone.
     const cc = b.countries.find(c => c.alive && c.id !== 0 && c.army > 1000);
     const people = g => g.world.provinces.reduce((s, p) => s + p.pop, 0), soldiersIn = c => b.world.provinces.filter(p => p.owner === c.id).reduce((s, p) => s + p.pops.soldiers, 0);
