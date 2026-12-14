@@ -8069,6 +8069,21 @@ test('civil war: splits provinces by unrest and classes, defects generals, lets 
   assert(r.bothAlive && r.bitterRel, 'stalemate peace should end in a lasting split with hostile relations');
 });
 
+test('a nation that splits off takes its share of the line fund (no money made) and keeps its homes on the mains', () => {
+  const r = run(`(() => {
+    const g = createGame('split-lines', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    tick(g); g.pending.length = 0;
+    const P = g.countries.filter(c => c.alive && c.id !== g.player && provincesOf(g, c.id).length > 3).sort((a, b) => b.pop - a.pop)[0];
+    P.econ.lineFund = 500000; P.econ.homeWired = 0.4; P.econ.homeAppl = 0.2;
+    const ids = provincesOf(g, P.id).filter(p => p.id !== P.capital).slice(0, 2).map(p => p.id);
+    const s = spawnSplitNation(g, P, ids, { civilRebel: true }), N = s.nation;
+    return { parent: P.econ.lineFund, child: N.econ.lineFund, share: s.popShare, wired: N.econ.homeWired, appl: N.econ.homeAppl, pWired: P.econ.homeWired };
+  })()`);
+  assert(Math.abs(r.parent + (r.child || 0) - 500000) < 1e-6, 'the line fund is split, not made: ' + [r.parent, r.child]);
+  assert(Math.abs(r.child - 500000 * r.share) < 1e-6, 'the new nation takes its share of the line fund: ' + [r.child, r.share]);
+  assert(r.wired === 0.4 && r.appl === 0.2 && r.pWired === 0.4, 'the new nation\'s homes keep their wires and appliances: ' + [r.wired, r.appl, r.pWired]);
+});
+
 test('separatist wars of secession: player can concede autonomy, let go, or fight and reclaim the region', () => {
   const r = run(`(() => {
     const g = createGame('sec1', { model: 'continents', countries: 10 });
