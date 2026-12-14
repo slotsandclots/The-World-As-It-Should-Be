@@ -291,7 +291,7 @@ const { chromium } = require('playwright');
       c.unrest = 70;
       const gp = mine[0], free = P.find(p => p.owner < 0) || mine[mine.length - 1];
       c.colonies = { exp: [{ prov: free.id, by: 'land', from: gp.id, men: 900, men0: 1000, left: 1, landing: 3, killed: 0, civilians: 0, lost: 0, m: g.month - 1 }],
-        gar: { [gp.id]: { men: 500, m: g.month - 10, people: [], spirit: 0.5, killed: 4000, lost: 50, _month: 1500 } } };
+        gar: { [gp.id]: { men: 500, m: g.month - 10, people: [], spirit: 0.5, killed: 4000, lost: 50, seasonKilled: 1500 } } };
       MapLife.snap = null; MapLife.snapKey = '';
       MapLife.draw(MapLife.clock, true);
       const prev = MapLife.mon.soldiers.slice(); prev[gp.id] -= 2000;

@@ -16,8 +16,9 @@
 //  - Values are at world prices, as the trade balance is (billions a month).
 //
 // game._flows = { m, map: { "from:to:goodIndex": [quantity, value] } } (this month)
-// game._flowAvg = same keys, a 12-month moving average. Both are transient: the
-// average is rebuilt from the first month after a game is loaded.
+// game._flowAvg = same keys, a 12-month moving average. This month's flows are worked out again when a game is
+// loaded; the average is saved (sim.js, flowsForSave), because trade agreements, great-power quarrels and the
+// freight lanes read it.
 
 const FLOW_SMOOTH = 1 / 12;
 
@@ -29,7 +30,9 @@ function flowKeyOf(a, b, gi) {
   return k;
 }
 
-function tickTradeFlows(game) {
+// thisMonthOnly: work out this month's flows and leave the moving average as it is (a game just loaded, whose
+// average was saved).
+function tickTradeFlows(game, thisMonthOnly) {
   const W = game.worldMarket;
   if (!W || !W.prices) return;
   const alive = [];
@@ -117,6 +120,7 @@ function tickTradeFlows(game) {
     }
   }
   game._flows = { m: game.month, map: cur };
+  if (thisMonthOnly) return;
   // A smoothed 12-month view, so the interface shows trade patterns rather than monthly noise.
   const avg = game._flowAvg;
   if (!avg) { const a = {}; for (const k in cur) a[k] = [cur[k][0], cur[k][1]]; game._flowAvg = a; return; }

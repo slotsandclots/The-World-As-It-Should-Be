@@ -269,7 +269,7 @@ function onCharacterAction(game, c, ch, action) {
 function successionClaim(c, ch) {
   let s = ch.ambition + ch.skills.cha * 4;
   if (ch.goal === 'power') s += 25;
-  if (ch._allies) s += ch._allies * 8;
+  if (ch.schemeAllies) s += ch.schemeAllies * 8;
   return s;
 }
 
@@ -291,7 +291,8 @@ function tickAgency(game, c) {
     ch.frust = ch.goalSat < -0.3 ? (ch.frust || 0) + 1 : Math.max(0, (ch.frust || 0) - 2);
     // A goal long fulfilled, or long out of reach, gives way to a new one.
     if (game.month - (ch.goalSince || 0) > 120 && game.rng.chance(0.08)) { const old = ch.goal; ch.goal = pickGoal(game, ch); ch.goalSince = game.month; if (ch.goal !== old) { ch.goalSat = 0; ch.frust = 0; } }
-    ch._allies = 0;
+    // The officers won over this quarter (saved: a succession between quarters still reads them).
+    if (ch.schemeAllies) delete ch.schemeAllies;
   }
   const L = c.leader;
   for (const ch of court) ch.opL = ch === L ? 100 : opinionOf(game, c, ch, L);
@@ -322,7 +323,7 @@ function tickAgency(game, c) {
     if (!best) continue;
     // Favor decays 5% a month, so this settles around −10 (−5 in a democracy) while the scheming lasts.
     best.favor -= autocracy ? 1.5 : 0.75;
-    ch._allies = (ch._allies || 0) + 1;
+    ch.schemeAllies = (ch.schemeAllies || 0) + 1;
     ch.scheming = game.month;
   }
 

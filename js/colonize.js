@@ -619,7 +619,7 @@ function fleeColony(game, c, p, g, n) {
   arriveWith(to, 'peasants', arrive, 0); to.pop += arrive;
   to.cult[f.cu] = (to.cult[f.cu] || 0) + arrive / Math.max(1, to.pop); to.cult = normShares(to.cult);
   g.fled = (g.fled || 0) + moved;
-  g._fled = (g._fled || 0) + moved;
+  g.seasonFled = (g.seasonFled || 0) + moved;
   if (game.stats) game.stats.colonyFled = (game.stats.colonyFled || 0) + moved;
   return moved;
 }
@@ -652,16 +652,16 @@ function runGarrisons(game, c) {
       countKilled(game, dead, true);
       g.killed += dead;
       g.spirit = clamp(g.spirit - 0.02 * clamp(odds, 0, 4) / 4, K.RESIST.SPIRIT_FLOOR, 1);
-      g._month = (g._month || 0) + dead;
+      g.seasonKilled = (g.seasonKilled || 0) + dead;
       fleeColony(game, c, p, g, K.FLEE * Math.max(0, dead - Math.min(fell, dead)));
     }
     g.spirit = Math.min(1, g.spirit + K.RESIST.SPIRIT * (p.grievance || 0));
     // A garrison with no men left holds nothing; the record stays while the land is still its people's.
     if (g.men < 1) { g.men = 0; if (p.core === c.id || !state) { delete C.gar[k]; continue; } }
     // A season's toll makes the news.
-    if (game.month % (RHYTHM.YEAR / 4) === 2 && (g._month || g._fled)) {
-      if (g._month >= (mine ? 200 : K.NOTICE * 5)) logNews(game, `${c.name}'s soldiers in ${p.name} burned villages in reprisal for raids: ${fmtPopPlain(g._month)} of the ${peoplesOf(game, p)} killed this season${g._fled >= 100 ? `, and ${fmtPopPlain(g._fled)} fled` : ''}.`, mine ? 'bad' : 'war', [c.id]);
-      g._month = 0; g._fled = 0;
+    if (game.month % (RHYTHM.YEAR / 4) === 2 && (g.seasonKilled || g.seasonFled)) {
+      if (g.seasonKilled >= (mine ? 200 : K.NOTICE * 5)) logNews(game, `${c.name}'s soldiers in ${p.name} burned villages in reprisal for raids: ${fmtPopPlain(g.seasonKilled)} of the ${peoplesOf(game, p)} killed this season${g.seasonFled >= 100 ? `, and ${fmtPopPlain(g.seasonFled)} fled` : ''}.`, mine ? 'bad' : 'war', [c.id]);
+      g.seasonKilled = 0; g.seasonFled = 0;
     }
   }
 }
@@ -716,7 +716,7 @@ function stepRising(game, c, p, g, S, state) {
   const join = clamp(K.JOIN * (died - fell), 0, Math.max(0, (S.natives - died) * K.WARRIORS * 1.5 - R.warriors));
   R.warriors += join; R.joined = (R.joined || 0) + join;
   countKilled(game, died, true);
-  g.killed += died; g._month = (g._month || 0) + died;
+  g.killed += died; g.seasonKilled = (g.seasonKilled || 0) + died;
   if (game.stats) game.stats.colonyRisingKilled = (game.stats.colonyRisingKilled || 0) + died;
   fleeColony(game, c, p, g, K.FLEE * (died - fell));
   // The garrison and the police are broken, or so outnumbered they cannot hold a village beyond their posts:
