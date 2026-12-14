@@ -62,7 +62,9 @@ function lostShare(game, c) {
 
 function reparationsBurden(game, c) {
   let r = 0;
-  for (const x of game.reparations || []) if (x.from === c.id) r += typeof yearlyOf === 'function' ? yearlyOf(x.amount) : x.amount * 12;
+  // State loans share the ledger (loanterms.js) but are no reparations: a loan in arrears or receivership is not
+  // what the victors take.
+  for (const x of game.reparations || []) if (x.from === c.id && !x.loan) r += typeof yearlyOf === 'function' ? yearlyOf(x.amount) : x.amount * 12;
   // Reparations delivered in goods weigh as much as those paid in money (treaties.js).
   if (typeof kindBurden === 'function') r += kindBurden(game, c);
   return r / Math.max(1e-6, c.gdp);

@@ -397,6 +397,8 @@ function embargoJoiners(game, c, t, g) {
   for (const id of [...ids].sort((x, y) => x - y)) {
     const m = game.countries[id];
     if (!m || !m.alive || atWarWith(game, id, t.id) || findEmbargo(game, id, t.id, g, 'sell')) continue;
+    // A partner whose ports a peace treaty opened to them may not embargo them (treaties.js), as the embargo action says.
+    if (typeof treatyClause === 'function' && treatyClause(game, t.id, id, 'ports')) continue;
     if (relation(game, id, t.id) < EMBARGO.BLOC_REL && relation(game, id, c.id) > EMBARGO.BLOC_ASKER) out.push(m);
   }
   return out;

@@ -291,7 +291,8 @@ function endTreaty(game, T) {
   const L = game.countries[T.on], W = game.countries[T.by];
   const burdens = T.cl.filter(cl => TREATY_BURDENS[cl.k]);
   if (!burdens.length || T.broken || T.voided || T.forgiven || !L || !L.alive || !W || !W.alive) return;
-  if (burdens.some(cl => cl.x)) return;
+  // A clause torn up, whether a burden or the disarmament clauses, and the treaty was not carried out.
+  if (T.cl.some(cl => cl.x)) return;
   // Carried out to the end: trust where there was a grievance, as much as what was really paid and delivered.
   let share = 1;
   for (const cl of burdens) {
@@ -344,7 +345,11 @@ function tickTreaties(game) {
           else if (T.by === game.player) toastPlayer(game, `${L.name} defaults on the reparations it owes us.`, 'bad');
         }
       } else if (cl.k === 'disarm') {
-        if (!L.treaty || L.treaty.broken) cl.x = L.treaty && L.treaty.broken ? L.treaty.broken : game.month;
+        if (!L.treaty || L.treaty.broken) {
+          cl.x = L.treaty && L.treaty.broken ? L.treaty.broken : game.month;
+          // Its disarmament clauses torn up (revanchism.js): the treaty is broken, not carried out.
+          if (L.treaty && L.treaty.broken && !L.treaty.subject && T.broken == null) T.broken = L.treaty.broken;
+        }
       }
     }
     // The AI loser tears it up when the victors look beatable, more readily the more it costs (rule 6: the player

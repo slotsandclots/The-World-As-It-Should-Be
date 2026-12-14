@@ -234,8 +234,9 @@ function payLoan(game, r, A, B) {
   }
   if (r.months > 0) r.months = countdown(r.months);
   r.arr = Math.max(0, want - paid);
+  // Arrears paid down to a late payment's size stop the count toward a default.
   if (r.arr > LOAN_TERMS.ARREARS_MIN * A.gdp) { if (r.arrSince == null) r.arrSince = game.month; }
-  else if (r.arr <= 1e-9) r.arrSince = null;
+  else r.arrSince = null;
   if (r.arrSince != null && game.month - r.arrSince >= LOAN_TERMS.ARREARS_MONTHS) loanDefaulted(game, r, A, B);
   return r.months > 0 || r.arr > 1e-9 || r.def != null || r.rx != null;
 }
